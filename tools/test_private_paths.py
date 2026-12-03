@@ -61,8 +61,11 @@ class Rules(unittest.TestCase):
             subprocess.run(["git", "-C", tmp, "add", "-A"], check=True, env=ENV)
             subprocess.run(["git", "-C", tmp, "commit", "-qm", "c"], check=True, env=ENV)
             before = set(subprocess.run(["git", "-C", tmp, "ls-files"], capture_output=True, text=True, env=ENV).stdout.split())
-            subprocess.run([sys.executable, FILTER_REPO, "--quiet", "--force", "--invert-paths", *pp.filter_repo_args(NAMES)],
-                           cwd=tmp, check=True, env=ENV, capture_output=True)
+            # run as installed (its own #! interpreter): a distribution's git-filter-repo imports its module from
+            # that Python, not from the one running this test (CI's setup-python)
+            r = subprocess.run([FILTER_REPO, "--quiet", "--force", "--invert-paths", *pp.filter_repo_args(NAMES)],
+                               cwd=tmp, env=ENV, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, "git filter-repo failed: " + r.stderr[-2000:])
             after = set(subprocess.run(["git", "-C", tmp, "ls-files"], capture_output=True, text=True, env=ENV).stdout.split())
             self.assertEqual(before - after, {p for p in before if pp.dropped(p, NAMES)})
             self.assertTrue(before - after)
