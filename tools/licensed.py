@@ -34,8 +34,9 @@ check: every gamedb licensed/<pkg>/ directory is declared in its own bundle's bu
 (packages/licensed/<pkg>/ is licensed by where it is); no package directory outside a licensed
 location carries a licensed name; every debian/control of ours gives its binaries a Section
 local/* or non-free/* exactly when the source is licensed (and a free source builds no licensed name);
-all or none: a checkout has every licensed directory git tracks or (the public copy) none tracked and
-none present.
+all or none: a checkout has every licensed directory git tracks (main's, or walnut-private's in the
+maintainer's clone: tools/private_repo.py) or none tracked and none present that isn't ignored. The
+summary line is the same in a contributor clone and the maintainer's (it counts no directories).
 Fails closed: a file that can't be read or parsed, or a bad name, is exit 2, never an empty answer.
 Python: import it by path (python3 -I leaves the script's directory off sys.path):
   spec_from_file_location("licensed", <repo>/tools/licensed.py); names(repo), globs(repo),
@@ -247,6 +248,20 @@ def control_stanzas(text):
     return out
 
 
+def private_repo():
+    """tools/private_repo.py, imported by path (python3 -I leaves this directory off sys.path)"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("private_repo", Path(__file__).resolve().parent / "private_repo.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def ignored(repo, path):
+    """git (the repository's own ignore rules, info/exclude included) ignores PATH"""
+    return subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--", path]).returncode == 0
+
+
 def check(repo=REPO, since=None):
     """a list of problems (empty: consistent)"""
     tree, probs = Tree(repo), []
@@ -290,16 +305,21 @@ def check(repo=REPO, since=None):
                 probs.append("%s: %s has Section %r but the source %s isn't declared licensed" % (d, b["Package"], sec, st[0]["Source"]))
             if not src_lic and b["Package"] in names_now:
                 probs.append("%s: the free source %s builds the licensed name %s" % (d, st[0]["Source"], b["Package"]))
-    # all or none (the public copy has none of them)
-    g = subprocess.run(["git", "-C", str(repo), "ls-files", "--"] + [x + "/package.conf" for x in LICENSED_DIR_GLOBS],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if g.returncode == 0:
-        tracked = sorted({os.path.dirname(f) for f in g.stdout.split()})
+    # all or none: the licensed packages' files are tracked by main (before the switch) or by walnut-private
+    # (the maintainer's second git directory, tools/private_repo.py), or by neither (a contributor clone).
+    # A directory that is present, tracked by nobody and not ignored is a licensed source loose in a public
+    # tree; one the maintainer's .git/info/exclude ignores is fine (a contributor-mode run on that clone).
+    try:
+        tracked = sorted({os.path.dirname(f) for f in private_repo().ls_files(
+            repo, [x + "/package.conf" for x in LICENSED_DIR_GLOBS])})
+    except ValueError:
+        tracked = None
+    if tracked is not None:
         missing = [t for t in tracked if not (Path(repo) / t / "package.conf").is_file()]
         if tracked and missing:
             probs.append("a partial checkout: these licensed packages are tracked but missing: %s" % " ".join(missing))
         if not tracked:
-            present = [d for d in lic_dirs if (Path(repo) / d / "package.conf").is_file()]
+            present = [d for d in lic_dirs if (Path(repo) / d / "package.conf").is_file() and not ignored(repo, d)]
             if present:
                 probs.append("a public checkout (no licensed package tracked) with licensed directories present: %s"
                              % " ".join(present))
@@ -349,8 +369,9 @@ def main(argv=None):
             for p in probs:
                 print("!! " + p, file=sys.stderr)
             n = names(repo)
-            print("licensed.py: %d names, %d leak globs, %d licensed directories%s: %s" % (
-                len(n), len(globs(repo)), len(licensed_dirs(Tree(repo))), " (since %s)" % a.since if a.since else "",
+            # no count of licensed directories: it is 0 in a contributor clone, and the output is the same there
+            print("licensed.py: %d names, %d leak globs%s: %s" % (
+                len(n), len(globs(repo)), " (since %s)" % a.since if a.since else "",
                 "%d problems" % len(probs) if probs else "consistent"))
             return 1 if probs else 0
     except Error as e:

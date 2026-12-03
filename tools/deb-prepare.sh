@@ -32,7 +32,12 @@ if [ "$TYPE" = native ]; then
 	T=$OUT/$SOURCE-$NEWVER
 	mkdir -p "$T"
 	top=$PWD
-	git -C "$PD" ls-files -z --cached --others --exclude-standard | (cd "$PD" && xargs -0 cp --parents -t "$top/$T")
+	# the files of $PD from main's git and, on the maintainer's clone, walnut-private's (a licensed package's
+	# sources live there: tools/private_repo.py); paths made relative to $PD. cp -P and --: a tracked
+	# symlink is copied as a link, never read through, and a name like -L is a file, not an option
+	python3 -I tools/private_repo.py ls-files -o -z -- "$PD" |
+		while IFS= read -r -d '' f; do printf '%s\0' "${f#"$PD"/}"; done |
+		(cd "$PD" && xargs -0 cp -P --parents -t "$top/$T" --)
 	# package.conf COPY_IN="BUILT:DEST ...": files built elsewhere in this checkout (never in git) into
 	# the source tree, e.g. ps3-boot's generic initramfs (make initrd-walnut); a missing one stops here
 	for c in ${COPY_IN:-}; do

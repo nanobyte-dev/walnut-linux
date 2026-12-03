@@ -1,0 +1,74 @@
+# version-floor.txt: for every package of ours, the +ps3.N (or 0.N) number it had when this table was last raised
+# (tools/test_version_floor.py checks tools/deb-version.sh never computes less: a lower number would be a version
+# apt treats as older than what is published, so nobody would get the update). Nothing here is read at build time.
+# Raise it with: python3 -I tools/test_version_floor.py --update (after versions were published; it only raises).
+# The licensed packages (their sources are private: names are public) are checked only on the maintainer's clone.
+# name N
+armagetronad 1484
+badwolf 1484
+bomberclone 1484
+boost-context 1484
+bzflag 1484
+chromium-bsu 1484
+classicube 1484
+classicube-data 1484
+colobot 1484
+crawl-walnut 1484
+cube2 1484
+darkplaces-gl2 1484
+ddnet 1599
+devilutionx 1484
+dsda-doom 1484
+endless-sky 1484
+etr 1484
+fheroes2 1484
+fluidsynth 1484
+game-data-packager 1484
+hedgewars 1484
+ioquake3 1484
+libpng1.6 1484
+libsdl3 1484
+libsfml 1484
+libvorbis 1484
+linux 1554
+luajit 1484
+luanti 1484
+megaglest 1484
+mesa 1508
+mrboom 1484
+neverball 1484
+openal-soft 1484
+openrct2 1484
+openttd 1484
+opentyrian 1484
+plymouth 1484
+pnmixer 1484
+ps3-boot 1557
+ps3-desktop 1576
+ps3-games 1542
+ps3-gpu-tools 1588
+ps3-splash 1484
+ps3-spu 1536
+ps3-system 1550
+ps3rsx 1589
+sauerbraten-data 1484
+sauerbraten-nonfree-data 1484
+sauerbraten-walnut 1484
+scorched3d 1484
+sdl12-compat 1484
+sdl2-compat 1484
+supertuxkart 1484
+teeworlds 1484
+tk-html3 1484
+tkinterweb 1484
+trigger-rally 1484
+uqm 1484
+walnut-games 1599
+walnut-rate 1553
+warmux 1484
+warzone2100 1484
+webkit2gtk 1485
+wesnoth 1484
+xmoto 1484
+yquake2 1484
+zlib-ng 1484
