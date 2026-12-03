@@ -59,12 +59,20 @@ def questions(repo=REPO):
         return {}
 
 
+_NOTED = []
+
+
 def raw_versions(sdir):
     """{package: version} of the session's raw/versions.xz ("<pkg>[:arch]\\t<version>", the kernel's line
     without a tab), {} without one"""
     f = Path(sdir) / "raw" / "versions.xz"
     out = {}
     if not f.is_file():
+        note = check.contributor_note(Path(sdir).parent.parent.parent.parent)
+        if note and not _NOTED:
+            _NOTED.append(1)
+            print("sessions.py: " + note + "; each session's builds list only what its result.toml records "
+                  "(the page differs from the maintainer's)", file=sys.stderr)
         return out
     for line in lzma.decompress(f.read_bytes()).decode("utf-8", "replace").splitlines():
         if line.startswith("data:"):

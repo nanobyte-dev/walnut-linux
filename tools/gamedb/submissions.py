@@ -39,6 +39,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+import private_repo  # noqa: E402  (walnut-private: the maintainer's second git directory for raw/)
 import submission_check as sc  # noqa: E402
 
 HEAD = "head"            # in build/tmp/submissions/pr-<N>/: the pull request's head commit the run was written from
@@ -229,15 +231,64 @@ def session_folder(content, game, ref):
     return None
 
 
+def raw_is_private(top, path):
+    """True when the repository at top ignores the raw/ folders of the sessions under path (they live in
+    walnut-private); False before the switch, while the main repository still tracks them"""
+    probe = "%s/raw/import.toml" % str(path).strip("/")
+    return subprocess.run(["git", "-C", str(top), "check-ignore", "-q", "--", probe],
+                          capture_output=True).returncode == 0
+
+
+def main_tracks_raw(top):
+    """True while the main repository itself tracks session raw/ files (before the switch)"""
+    r = subprocess.run(["git", "-C", str(top), "ls-files", "-z", "--", ":(glob)gamedb/**/raw/**"],
+                       capture_output=True)
+    return bool(r.stdout)
+
+
+def raw_route(top, path):
+    """where a session's raw/ goes under path: "private" (walnut-private; main ignores raw/), "main" (main still
+    tracks session raw/ files: before the switch), or a refusal text (nowhere it could be stored safely)"""
+    if raw_is_private(top, path):
+        if private_repo.is_maintainer(top):
+            return "private"
+        return ("this repository ignores raw/ and there is no walnut-private here (a contributor clone): the "
+                "session's evidence can't be stored")
+    if main_tracks_raw(top):
+        return "main"
+    return ("this repository neither ignores raw/ nor tracks any, and %s: committing it would put the evidence into "
+            "the public repository (a clone made after the switch needs walnut-private and main's ignore lines "
+            "first)" % ("walnut-private is here but main's ignore lines for raw/ are missing"
+                        if private_repo.is_maintainer(top) else "there is no walnut-private"))
+
+
 def commit(folder, message):
-    """the session folder (only it) committed in the git repository that holds it; the commit's short id"""
+    """the session folder (only it) committed in the git repository that holds it; the commit's short id.
+    Where the main repository ignores raw/ (walnut-private tracks it), raw/ is committed there first, explicitly:
+    `git add` of the folder would skip it silently and leave it in neither repository. Where there is nowhere safe
+    for raw/ (a contributor clone, a clone without walnut-private after the switch), it refuses before anything
+    is committed."""
     top = Path(subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True,
                               text=True, check=True).stdout.strip())
     path = str(folder.resolve().relative_to(top.resolve()))
-    subprocess.run(["git", "-C", str(top), "add", "--", path], check=True)
-    subprocess.run(["git", "-C", str(top), "commit", "-q", "-m", message, "--", path], check=True)
+    lit = ":(literal)" + path
+    route = raw_route(top, path) if (folder / "raw").is_dir() else "main"
+    if route not in ("main", "private"):
+        raise SystemExit("!! %s/raw: %s. Nothing was committed; accept submissions on the maintainer's clone."
+                         % (path, route))
+    extra = ""
+    if route == "private":
+        pg = private_repo.private_git_cmd(top) + ["-C", str(top)]
+        raw = ":(literal)" + path + "/raw"
+        # -f: the work tree's .gitignore (main's) lists raw/ and applies to this git directory too
+        subprocess.run(pg + ["add", "-f", "--", raw], check=True)
+        subprocess.run(pg + ["commit", "-q", "-m", message, "--", raw], check=True)
+        extra = " (raw/ in walnut-private as %s)" % subprocess.run(
+            pg + ["rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["git", "-C", str(top), "add", "--", lit], check=True)
+    subprocess.run(["git", "-C", str(top), "commit", "-q", "-m", message, "--", lit], check=True)
     return subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
-                          check=True).stdout.strip()
+                          check=True).stdout.strip() + extra
 
 
 def comment_and_close(n, body):
@@ -264,7 +315,13 @@ def cmd_accept(a):
     ref = "%s#%d %s/%s/%s" % (repo(), a.pr, sc.TOP, info["game"], info["id"])
     content = Path(a.content) if a.content else REPO / "gamedb" / "games"
     who = nick or "a tester"
+    top = private_repo.toplevel(content) if content.is_dir() else None
     folder = session_folder(content, info["game"], ref)
+    if top and not folder:
+        route = raw_route(top, content.resolve().relative_to(top.resolve()) / info["game"] / "rating" / "sessions" / "x")
+        if route not in ("main", "private"):
+            raise SystemExit("!! accept stores the session's raw/ evidence, and %s. Nothing was imported; accept on "
+                             "the maintainer's clone." % route)
     if folder:              # accepted before, the comment and close left for later
         print("#%d is imported already: %s" % (a.pr, rel(folder)))
     else:

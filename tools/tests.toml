@@ -487,3 +487,28 @@ name = "ssdimg-vm"
 what = "tools/ssdimg/vm-e2e.sh: ps3-imgmap on a real big-endian UFS2 image in a KVM guest of the host's kernel, then Phase B: ps3-imgmap-boot's devices, the initramfs booting root from the image, refused boots; the second Phase B geometry behind the kernel guard, simulated by a module built from local/0045 for the host kernel (needs its headers, else that part is skipped); needs docker, qemu-system-x86_64, /dev/kvm"
 run = ["tools/ssdimg/vm-e2e.sh"]
 slow = true
+
+[[suite]]
+name = "private-repo"
+what = "walnut-private beside the public clone (Part 0): submissions.py accept, the GameDB listings and check notes in both modes (tools/gamedb/test_private.py)"
+run = ["python3", "-I", "tools/gamedb/test_private.py"]
+
+[[suite]]
+name = "release-infra"
+what = "licensed versions from walnut-private, deb-prepare's file list, licensed.py and gen-workflows the same on both kinds of clone, the submission guard (tools/test_release_infra.py)"
+run = ["python3", "-I", "tools/test_release_infra.py"]
+
+[[suite]]
+name = "version-floor"
+what = "no package's version below tools/version-floor.txt (needs the full history) (tools/test_version_floor.py)"
+run = ["python3", "-I", "tools/test_version_floor.py"]
+
+[[suite]]
+name = "pre-push"
+what = "tools/hooks/pre-push: the plan's test pushes, URL forms, worktrees, LFS chaining; install.sh's stub (tools/hooks/test_pre_push.py)"
+run = ["python3", "-I", "tools/hooks/test_pre_push.py"]
+
+[[suite]]
+name = "private-paths"
+what = "tools/private_paths.py against git filter-repo, the commit check in both modes, public-scan --range (tools/test_private_paths.py)"
+run = ["python3", "-I", "tools/test_private_paths.py"]

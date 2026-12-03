@@ -34,6 +34,8 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+import private_repo  # noqa: E402
 SCHEMAS = REPO / "gamedb" / "schemas"
 NO_SCHEMA = "no-schema"
 SELF = "tools/gamedb/schema.py"
@@ -317,14 +319,31 @@ def kind_of(path, root=None, d=SCHEMAS):
     return ks[0] if len(ks) == 1 else None
 
 
+def main_tracked_private(root):
+    """the private paths (sessions' raw/, licensed sources) that the main repository tracks although
+    walnut-private tracks them too; [] in a contributor clone, where the union view is main's alone"""
+    if not private_repo.is_maintainer(root):
+        return []
+    specs = [":(glob)gamedb/**/raw/**", ":(glob)gamedb/*/*/licensed/**"]
+    top = private_repo.toplevel(root)
+    main = subprocess.run(["git", "-C", str(top), "ls-files", "-z", "--"] + specs, capture_output=True)
+    mine = {x for x in main.stdout.decode("utf-8", "surrogateescape").split("\0") if x}
+    return sorted(mine & set(private_repo.ls_files(root, specs))) if mine else []
+
+
 def gamedb_files(root=None):
-    """the files under gamedb/: git's (tracked and untracked, not ignored), else every file"""
+    """the files under gamedb/: git's (tracked and untracked, not ignored; on the maintainer's clone walnut-private's
+    too, see tools/private_repo.py), else every file"""
     root = Path(root or REPO)
     try:
-        out = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", "gamedb"],
-                             capture_output=True, text=True, check=True).stdout.split("\n")
+        out = private_repo.ls_files(root, ["gamedb"], others=True)
+        overlap = main_tracked_private(root)
+        if overlap:
+            print("schema.py: warning: the main repository itself tracks %d private path(s) that walnut-private "
+                  "tracks too (%s): after the switch they must be untracked there" % (len(overlap), overlap[0]),
+                  file=sys.stderr)
         return sorted(x for x in out if x and (root / x).is_file())
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, ValueError):
         return sorted(f.relative_to(root).as_posix() for f in (root / "gamedb").rglob("*") if f.is_file())
 
 

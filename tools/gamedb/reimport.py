@@ -86,6 +86,9 @@ def main():
                                                                       "recorded", "derived", n=0))
         if not a.check:
             (t / "result.toml").write_text(text)
+    note = check.contributor_note(Path(a.content))
+    if note:
+        print("reimport.py: " + note + ": nothing was re-derived", file=sys.stderr)
     print("reimport.py: " + ", ".join("%d %s" % (n, k) for k, n in counts.items() if n or k == "same"))
     return 1 if counts["failed"] or (a.check and counts["changed"]) else 0
 

@@ -1,6 +1,10 @@
 """gitfiles.py: directory listings that skip git-ignored files (editor swap and backup files, see .gitignore)."""
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import private_repo  # noqa: E402
 
 
 def not_ignored(paths):
@@ -16,7 +20,22 @@ def not_ignored(paths):
     except OSError:
         return paths
     bad = set(x for x in r.stdout.split("\0") if x)
+    bad -= _private(paths[0].parent, [p for p in paths if str(p.absolute()) in bad])
     return [p for p in paths if str(p.absolute()) not in bad]
+
+
+def _private(root, paths):
+    """the absolute names of those ignored paths that walnut-private tracks (a session's raw/ folder, once the main
+    repository ignores it): listings keep them on the maintainer's clone. Empty in a contributor clone"""
+    if not paths or not private_repo.is_maintainer(root):
+        return set()
+    try:
+        top = private_repo.toplevel(root)
+        files = private_repo.ls_files(root, [":(literal)" + str(p.absolute().relative_to(top)) for p in paths if p.absolute().is_relative_to(top)], others=True)
+    except (ValueError, OSError):
+        return set()
+    return {str(p.absolute()) for p in paths
+            if any(str(top / f) == str(p.absolute()) or str(top / f).startswith(str(p.absolute()) + "/") for f in files)}
 
 
 def iterdir(d):

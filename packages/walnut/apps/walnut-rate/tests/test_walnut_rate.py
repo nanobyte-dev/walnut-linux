@@ -1259,6 +1259,11 @@ class PullRequest(unittest.TestCase):
             # our side
             ours = d / "ours"
             content = content_dir(ours / "gamedb" / "games", g)
+            # as the real repository is before the switch: main tracks an earlier session's raw/ (accept refuses
+            # a clone where main tracks none and there is no walnut-private)
+            old = content / g / "rating/sessions/1999-01-01-old/raw/old.xz"
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b"old")
             self.git(ours, "init", "-q", "-b", "main")
             for k, v in (("user.name", "t"), ("user.email", "t@example.org"), ("commit.gpgsign", "false")):
                 self.git(ours, "config", k, v)

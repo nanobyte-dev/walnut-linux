@@ -1082,6 +1082,22 @@ def check(content, repo=REPO, apt=None):
     return out
 
 
+def contributor_note(content):
+    """in a contributor clone, a line saying that the sessions' raw/ evidence (walnut-private's) is not here, so its
+    public-safe scan didn't run on it; None when raw/ is present, or the clone is the maintainer's"""
+    try:
+        import private_repo
+        top = private_repo.toplevel(content)
+    except ImportError:
+        return None
+    if top is None or private_repo.is_maintainer(top) or any(Path(content).glob("*/rating/sessions/*/raw")):
+        return None
+    if not any(Path(content).glob("*/rating/sessions/*/result.toml")):
+        return None
+    return ("contributor clone: the played sessions' raw/ files are walnut-private's and not here, so their "
+            "public-safe scan was skipped (the maintainer's check runs it)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--content", default=str(CONTENT))
@@ -1096,6 +1112,9 @@ def main():
     warns = records_warnings(Path(a.content).parent)
     for w in warns:
         print("benchmarks: warning: %s" % w, file=sys.stderr)
+    note = contributor_note(Path(a.content))
+    if note:
+        print("check.py: " + note, file=sys.stderr)
     n = len([d for d in Path(a.content).iterdir() if d.is_dir()])
     print("check.py: %d game(s), %d with problems%s" % (n, len(problems), ", %d warning(s)" % len(warns) if warns else ""))
     return 1 if problems else 0
