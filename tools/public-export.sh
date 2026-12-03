@@ -9,7 +9,8 @@
 # NOR/NAND dumps and disk images, licensed game data paths, private keys. The licensed packages' sources
 # (packages/licensed/, gamedb/<games|engines>/<id>/licensed/, and as a second check any packages/**/<name>/
 # of a licensed name: tools/licensed.py names) are left out of every commit, and so are the played sessions'
-# raw files (gamedb/**/raw/**: the harness's logs and samples, scrubbed but private; tools/gamedb/evidence.py),
+# raw files (gamedb/**/raw/**: the harness's logs and samples, scrubbed but private; tools/gamedb/evidence.py;
+# the rules are tools/private_paths.py's),
 # whose Git LFS objects then never reach GitHub either (make public-push pushes what the export's commits
 # name). A commit that only touched left-out paths stays as an empty commit (--prune-empty never): the public
 # history has exactly main's commits. The rewrite is deterministic: running it again on a
@@ -51,8 +52,14 @@ grep -Eo '^[0-9a-f]{40}' "$SRC/tools/public-strip-blobs.txt" > "$DIR/.git/strip-
 # tools/licensed.py fails closed: no list, no export
 licensed=$(python3 -I "$SRC/tools/licensed.py" names) && [ -n "$licensed" ] ||
 	{ echo "!! tools/licensed.py names failed: nothing exported" >&2; exit 2; }
-drop=(--path-glob '*.local.txt' --path packages/licensed/ --path-glob 'gamedb/*/*/licensed/*' --path-regex '^gamedb/(.+/)?raw/')
-for n in $licensed; do drop+=(--path-glob "packages/*/$n/*" --path-glob "packages/*/*/$n/*"); done
+# what is dropped from every commit: tools/private_paths.py, the one list (the commit check, the pre-push hook
+# and CI read it too); a crash or a short answer stops the export (an empty list would drop nothing)
+# shellcheck disable=SC2086 # one argument per licensed name
+args=$(python3 -I "$SRC/tools/private_paths.py" filter-repo-args $licensed) ||
+	{ echo "!! tools/private_paths.py filter-repo-args failed: nothing exported" >&2; exit 2; }
+mapfile -t drop <<< "$args"
+want=$((10 + 4 * $(wc -w <<< "$licensed")))	# the five fixed rules and two globs per licensed name, two words each
+[ ${#drop[@]} = $want ] || { echo "!! tools/private_paths.py gave ${#drop[@]} filter-repo arguments, not $want: nothing exported" >&2; exit 2; }
 git filter-repo --quiet --force --prune-empty never --invert-paths "${drop[@]}" --strip-blobs-with-ids "$DIR/.git/strip-blobs" \
 	--replace-text "$REPL" --replace-message "$REPL" --message-callback '
 import re
@@ -67,20 +74,16 @@ return out
 bad=0
 left=$(git log --all --format=%B | grep -ciE '^\s*(co-authored-by:\s*claude|claude-session:)|generated with \[claude code\]' || true)
 [ "$left" = 0 ] || { echo "!! $left attribution lines left in commit messages"; bad=1; }
-paths=$(git log --all --name-only --format= | sort -u)
-# game data under a directory named for a licensed package (or game-data, game-data-packager's output directory;
-# quake-data before 2026-10-26)
-lic_re=$(printf '%s\n' $licensed game-data quake-data | sed 's/[.+]/\\&/g' | paste -sd'|')
-hits=$(printf '%s\n' "$paths" | grep -Ei "^(backups|firmware)/|\\.(bin|img|pup|nor|nand)\$|(^|/)($lic_re)/.*\\.(pk3|ogz|cfg|dat|zip|ogg|wav|png|jpg)\$" || true)
-# one list with the commit hook; a crash of the check stops the export (no hits is not "it did not run")
-gdhits=$(printf '%s\n' "$paths" | python3 -I "$SRC/tools/game_data.py") || { echo "!! tools/game_data.py failed: the game data paths were not checked"; bad=1; gdhits=; }
-hits=$(printf '%s\n%s\n' "$hits" "$gdhits" | sed '/^$/d')
-[ -z "$hits" ] || { echo "!! private or licensed paths in the history:"; printf '   %s\n' $hits | head -40; bad=1; }
-lic=$({ printf '%s\n' "$paths" | grep -E '^(packages/licensed|gamedb/[^/]+/[^/]+/licensed)/'
-	for n in $licensed; do printf '%s\n' "$paths" | grep -E "^packages/([^/]+/){1,2}$n/"; done; } || true)
-[ -z "$lic" ] || { echo "!! licensed packages' files in the history:"; printf '   %s\n' $lic | head -20; bad=1; }
-raw=$(printf '%s\n' "$paths" | grep -E '^gamedb/(.+/)?raw/' || true)
-[ -z "$raw" ] || { echo "!! sessions' raw/ files in the history:"; printf '   %s\n' $raw | head -20; bad=1; }
+# every path of the new history against tools/private_paths.py (the drops, which must all be gone, and the
+# refusals by name: backups/, firmware/, dumps, game data with no allow list, the licensed leak globs); a crash of
+# the check stops the export (no hits is not "it did not run")
+# (-z: a name git would quote, with a quote character, a tab or a newline, is read as it is)
+rc=0; hits=$(git log --all -z --name-only --format= | python3 -I "$SRC/tools/private_paths.py" check -z --repo "$SRC" --no-data-allow) || rc=$?
+case $rc in
+0) ;;
+1) echo "!! private or licensed paths in the history:"; printf '%s\n' "$hits" | head -40 | sed 's/^/   /'; bad=1 ;;
+*) echo "!! tools/private_paths.py check failed: the paths were not checked"; bad=1 ;;
+esac
 for b in $(cat .git/strip-blobs); do
 	git cat-file -e "$b" 2>/dev/null && { echo "!! stripped blob $b is still in the history"; bad=1; }
 done

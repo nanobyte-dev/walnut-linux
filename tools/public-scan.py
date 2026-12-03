@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""public-scan.py REPO [--replace FILE] [--allow FILE] [--enforce]: the public export's post-scan. It
-reads every object of every ref in REPO (blobs of any kind, binary ones too, commit and tag messages)
-and looks for what must never be public: the NOR dump by content (tools/nor-fingerprint.local.txt, made by tools/nor_fingerprint.py: hashed windows and
+"""public-scan.py REPO [--replace FILE] [--allow FILE] [--enforce] [--range REV...]: the public export's post-scan,
+and the pre-push hook's content scan. It reads every object of every ref in REPO (--range: the objects git
+rev-list --objects REV... lists, e.g. --range HEAD --not --remotes=github: what a push would send) (blobs of any
+kind, binary ones too, the contents of the Git LFS objects their pointers name, file and directory names,
+commit and tag messages) and looks for what must never be public: the NOR dump by content (tools/nor-fingerprint.local.txt, made by tools/nor_fingerprint.py: hashed windows and
 the SHA-256 of the dump, looked for in every blob and inside .gz/.xz/.bz2/.zst/.zip/.tar members, binary blobs
 filter-repo never rewrites included; --fingerprint FILE, $WALNUT_NOR_FINGERPRINT adds one; none: a note on stderr),
 a match of the private replace list (tools/public-replace.local.txt,
@@ -61,11 +63,11 @@ def read_allow(path):
     return out
 
 
-def blob_paths(repo):
+def blob_paths(repo, revs=("--all",)):
     """{blob sha: every path it was added at}: rev-list --objects names a blob once, but the same bytes can
     sit at several paths and only a path-by-path look keeps an allowed path from covering another"""
     out = {}
-    raw = git(repo, "log", "--all", "-m", "--raw", "--no-abbrev", "--no-renames", "--format=", "-z")
+    raw = git(repo, "log", *revs, "-m", "--raw", "--no-abbrev", "--no-renames", "--format=", "-z", "--")
     parts = raw.split(b"\0")
     i = 0
     while i < len(parts):
@@ -92,16 +94,19 @@ def tree_names(data):
 
 
 def git(repo, *args, inp=None):
-    r = subprocess.run(["git", "-C", repo, *args], input=inp, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    """git in repo, with GIT_NO_REPLACE_OBJECTS: refs/replace/ would show the scan other objects than git push
+    sends (pack-objects ignores replacements)"""
+    r = subprocess.run(["git", "-C", repo, *args], input=inp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1"))
     if r.returncode:
         raise OSError("git %s: %s" % (" ".join(args), r.stderr.decode("utf-8", "replace").strip()))
     return r.stdout
 
 
-def objects(repo):
-    """[(sha, path or None)] of every object reachable from any ref"""
+def objects(repo, revs=("--all",)):
+    """[(sha, path or None)] of every object reachable from any ref (revs: from what those rev-list arguments name)"""
     out = []
-    for line in git(repo, "rev-list", "--objects", "--all").decode("utf-8", "surrogateescape").splitlines():
+    for line in git(repo, "rev-list", "--objects", *revs, "--").decode("utf-8", "surrogateescape").splitlines():
         sha, _, path = line.partition(" ")
         out.append((sha, path or None))
     return out
@@ -109,7 +114,8 @@ def objects(repo):
 
 def batch(repo, shas):
     """(sha, type, data) for each sha, through one cat-file --batch"""
-    p = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    p = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1"))
     import threading
 
     def feed():
@@ -130,14 +136,16 @@ def batch(repo, shas):
     p.wait()
 
 
-def scan(repo, patterns, secrets, allow, nor=None, fps=(), lfs=None):
+def scan(repo, patterns, secrets, allow, nor=None, fps=(), lfs=None, revs=("--all",)):
+    """[(where, what, kind)]; kind: "nor" (the dump), "secret", "private" (a private pattern, or an object that
+    could not be looked into)"""
     findings = []
     seen = set()
-    objs = objects(repo)
+    objs = objects(repo, revs)
     paths = {}
     for sha, path in objs:
         paths.setdefault(sha, path)
-    where_added = blob_paths(repo)
+    where_added = blob_paths(repo, revs)
     for sha, typ, data in batch(repo, list(paths)):
         if sha in seen:
             continue
@@ -158,32 +166,49 @@ def scan(repo, patterns, secrets, allow, nor=None, fps=(), lfs=None):
         if len(data) > MAX_BLOB:
             findings.append((where, "skipped: larger than 64 MB", "private"))
             continue
+        # a Git LFS pointer: the object is what gets pushed, so its content is scanned as well
+        bodies = [data]
+        oid = nor.lfs_oid(data) if nor else None
+        if oid is not None:
+            body = nor.lfs_read(lfs, oid) if lfs else None
+            if body is None:
+                findings.append((where, "not looked into: a Git LFS pointer whose object is not in the LFS store "
+                                 "(or is over 64 MB)", "private"))
+            else:
+                bodies.append(body)
+        elif nor and lfs:
+            # not a pointer by git-lfs's rules, but it names LFS objects: those in the store are read too
+            for o in nor.lfs_oids_loose(data):
+                body = nor.lfs_read(lfs, o)
+                if body is not None:
+                    bodies.append(body)
+                elif os.path.isfile(os.path.join(lfs, o[:2], o[2:4], o)):   # there, but over the cap: unread
+                    findings.append((where, "not looked into: it names a Git LFS object over 64 MB", "private"))
         for label, rx in patterns:
-            if rx.search(data):
+            if any(rx.search(b) for b in bodies):
                 findings.append((where, "matches a private pattern (%s)" % label, "private"))
         if fps:
-            body = data
-            oid = nor.lfs_oid(data)
-            if oid is not None:   # a Git LFS pointer: the object is what gets pushed
-                body = nor.lfs_read(lfs, oid) if lfs else None
-                if body is None:
-                    findings.append((where, "not looked into: a Git LFS pointer whose object is not in the LFS store "
-                                     "(or is over 64 MB)", "private"))
-                    body = b""
-            if len(body) >= 64 << 10:
-                hits, notes = nor.check_blob(fps, body, where)
-                for w, h, _ in hits:
-                    findings.append((where, "the NOR dump by content (%s: %s)" % (w, h), "nor"))
-                for n in notes:
-                    findings.append((where, "not looked into: " + n, "private"))
+            for body in bodies:
+                if len(body) >= 64 << 10:
+                    hits, notes = nor.check_blob(fps, body, where)
+                    for w, h, _ in hits:
+                        findings.append((where, "the NOR dump by content (%s: %s)" % (w, h), "nor"))
+                    for n in notes:
+                        findings.append((where, "not looked into: " + n, "private"))
         every = set(where_added.get(sha, ())) | ({paths[sha]} if paths[sha] else set())
         if every and all(q in allow for q in every):
             continue
-        text = data.decode("latin-1")
-        for what, rx in secrets:
-            if rx.search(text):
-                findings.append((where, "looks like %s" % what, "secret"))
+        for b in bodies:
+            text = b.decode("latin-1")
+            for what, rx in secrets:
+                if rx.search(text):
+                    findings.append((where, "looks like %s" % what, "secret"))
     return findings
+
+
+def lfs_dir(repo):
+    """the Git LFS object store of repo (its common git dir's, so a linked worktree finds the main one's)"""
+    return os.path.join(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip(), "lfs", "objects")
 
 
 def main(argv):
@@ -194,7 +219,10 @@ def main(argv):
     ap.add_argument("--fingerprint", default=None, help="the NOR fingerprint (default: tools/nor-fingerprint.local.txt)")
     ap.add_argument("--lfs", default=None, help="the Git LFS object store to follow pointers into (default: SRC's .git/lfs/objects)")
     ap.add_argument("--enforce", action="store_true")
+    ap.add_argument("--range", nargs=argparse.REMAINDER, default=None, metavar="REV",
+                    help="scan only what git rev-list --objects REV... lists (the rest of the line)")
     a = ap.parse_args(argv)
+    revs = tuple(a.range) if a.range else ("--all",)
     try:
         private = load_private()
         if not os.path.isfile(a.replace):
@@ -216,15 +244,15 @@ def main(argv):
         elif not fps:
             print("public-scan: note: no NOR fingerprint (tools/nor-fingerprint.local.txt): the dump is not looked for by content",
                   file=sys.stderr)
-        lfs = a.lfs or os.path.join(os.path.dirname(HERE), ".git", "lfs", "objects")
-        findings = scan(a.repo, patterns, private.SECRETS, read_allow(a.allow), nor, fps, lfs)
+        lfs = a.lfs or (lfs_dir(a.repo) if a.range else os.path.join(os.path.dirname(HERE), ".git", "lfs", "objects"))
+        findings = scan(a.repo, patterns, private.SECRETS, read_allow(a.allow), nor, fps, lfs, revs)
     except (OSError, ValueError) as e:  # ValueError: a bad allow file
         print("!! public-scan: %s" % e, file=sys.stderr)
         return 2
     fatal = [f for f in findings if f[2] == "nor"]   # the dump is never uploaded: not an E-switch
     for where, what, kind in sorted(set(findings)):
         print("%s %s: %s" % ("FOUND" if a.enforce or kind == "nor" else "WARN", where, what))
-    print("public-scan: %d object(s) read, %d finding(s)%s" % (len(set(o for o, _ in objects(a.repo))), len(set(findings)),
+    print("public-scan: %d object(s) read, %d finding(s)%s" % (len(set(o for o, _ in objects(a.repo, revs))), len(set(findings)),
                                                                "" if a.enforce or not findings else " (warn-only)"))
     return 1 if (findings and a.enforce) or fatal else 0
 

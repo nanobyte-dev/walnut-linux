@@ -20,7 +20,7 @@ WORK = REPO / "build" / "tmp" / "commit-tests-e2e"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 ENV.update(GIT_LFS_SKIP_SMUDGE="1", GIT_AUTHOR_NAME="e2e", GIT_AUTHOR_EMAIL="e2e@example.invalid",
            GIT_COMMITTER_NAME="e2e", GIT_COMMITTER_EMAIL="e2e@example.invalid")
-COPY = ("tools/commit_tests", "tools/hooks", "tools/gamedb/gdp-manifest.py", "tools/gamedb/gdp-manifest.series")
+COPY = ("tools/commit_tests", "tools/hooks", "tools/private_paths.py", "tools/private_repo.py", "tools/public-scan.py", "tools/nor_fingerprint.py", "tools/licensed.py", "tools/gamedb/gdp-manifest.py", "tools/gamedb/gdp-manifest.series")
 
 
 def git(*args, check=True, cwd=WORK):

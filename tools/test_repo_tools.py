@@ -356,7 +356,7 @@ class PublicExport(unittest.TestCase):
             src, out = os.path.join(tmp, "src"), os.path.join(tmp, "out")
             os.makedirs(os.path.join(src, "tools", "commit_tests", "checks"))
             self.git(src, "init", "-q", "-b", "main")
-            for f in ("public-export.sh", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
+            for f in ("public-export.sh", "private_paths.py", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
                 shutil.copy(HERE / f, os.path.join(src, "tools", f))
             shutil.copy(HERE / "commit_tests" / "checks" / "private.py", os.path.join(src, "tools", "commit_tests", "checks", "private.py"))
             Path(src, "tools", "public-strip-blobs.txt").write_text("")
@@ -383,7 +383,7 @@ class PublicExport(unittest.TestCase):
             src, out = os.path.join(tmp, "src"), os.path.join(tmp, "out")
             os.makedirs(os.path.join(src, "tools", "commit_tests", "checks"))
             self.git(src, "init", "-q", "-b", "main")
-            for f in ("public-export.sh", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "public-scan-allow.txt"):
+            for f in ("public-export.sh", "private_paths.py", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "public-scan-allow.txt"):
                 shutil.copy(HERE / f, os.path.join(src, "tools", f))
             Path(src, "tools", "game_data.py").write_text("raise SystemExit(3)\n")
             shutil.copy(HERE / "commit_tests" / "checks" / "private.py", os.path.join(src, "tools", "commit_tests", "checks", "private.py"))
@@ -396,7 +396,7 @@ class PublicExport(unittest.TestCase):
             r = subprocess.run(["bash", os.path.join(src, "tools", "public-export.sh"), out], env=env, cwd=src,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             self.assertNotEqual(r.returncode, 0, r.stdout)
-            self.assertIn("game_data.py failed", r.stdout)
+            self.assertIn("private_paths.py check failed", r.stdout)
 
     def test_game_data_names_refused_in_any_case(self):
         """the export's path check refuses game data formats by name, upper case too"""
@@ -406,7 +406,7 @@ class PublicExport(unittest.TestCase):
             src, out = os.path.join(tmp, "src"), os.path.join(tmp, "out")
             os.makedirs(os.path.join(src, "tools", "commit_tests", "checks"))
             self.git(src, "init", "-q", "-b", "main")
-            for f in ("public-export.sh", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
+            for f in ("public-export.sh", "private_paths.py", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
                 shutil.copy(HERE / f, os.path.join(src, "tools", f))
             shutil.copy(HERE / "commit_tests" / "checks" / "private.py", os.path.join(src, "tools", "commit_tests", "checks", "private.py"))
             Path(src, "tools", "public-strip-blobs.txt").write_text("")
@@ -428,7 +428,7 @@ class PublicExport(unittest.TestCase):
             src, out = os.path.join(tmp, "src"), os.path.join(tmp, "out")
             os.makedirs(os.path.join(src, "tools"))
             self.git(src, "init", "-q", "-b", "main")
-            for f in ("public-export.sh", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
+            for f in ("public-export.sh", "private_paths.py", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
                 shutil.copy(HERE / f, os.path.join(src, "tools", f))
             os.makedirs(os.path.join(src, "tools", "commit_tests", "checks"))
             shutil.copy(HERE / "commit_tests" / "checks" / "private.py", os.path.join(src, "tools", "commit_tests", "checks", "private.py"))
@@ -458,7 +458,7 @@ class PublicExport(unittest.TestCase):
             src, out = os.path.join(tmp, "src"), os.path.join(tmp, "out")
             os.makedirs(os.path.join(src, "tools", "commit_tests", "checks"))
             self.git(src, "init", "-q", "-b", "main")
-            for f in ("public-export.sh", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
+            for f in ("public-export.sh", "private_paths.py", "licensed.py", "licensed-files.txt", "public-scan.py", "nor_fingerprint.py", "game_data.py", "public-scan-allow.txt"):
                 shutil.copy(HERE / f, os.path.join(src, "tools", f))
             shutil.copy(HERE / "commit_tests" / "checks" / "private.py", os.path.join(src, "tools", "commit_tests", "checks", "private.py"))
             Path(src, "tools", "public-strip-blobs.txt").write_text("")

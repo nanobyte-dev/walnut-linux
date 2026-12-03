@@ -14,8 +14,11 @@
   - the NOR dump by content: a blob (or a .gz/.xz/.bz2/.zst/.zip/.tar member of one, two levels deep, up to
     64 MB out) whose hashed windows or SHA-256 match tools/nor-fingerprint.local.txt (untracked, mode 600, made
     by tools/nor_fingerprint.py make; hashes only). Without that file a warning says the content check is off;
-  - new paths under backups/ (the NOR dump), firmware/ or .local/ (at any depth), and files the public
-    export refuses by name (.bin, .img, .pup, .nor, .nand: flash dumps and disk images);
+  - new paths under backups/ (the NOR dump), firmware/ or .local/ (at any depth), *.local.* files, and files the
+    public export refuses by name (.bin, .img, .pup, .nor, .nand: flash dumps and disk images): the rules are
+    tools/private_paths.py's refusal(), one list with the export, the pre-push hook and CI;
+  - in the maintainer's clone (walnut-private beside main, tools/private_repo.py), walnut-private's paths
+    (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's drops) staged in main;
   - images under gamedb/games/**/rating/ committed as files instead of Git LFS pointers;
   - paths of licensed game data (tools/licensed.py file: the leak globs, matched case-insensitively), and the
     game data formats the gamedb's licensed and data_setup games use (tools/game_data.py: WAD, MPQ, AGG, PK3, PAK, GRP, the
@@ -37,9 +40,27 @@ DATA_ALLOW = "tools/game-data-allow.txt"
 MIN_CONTENT = 64 << 10     # smaller files can't hold a dump, or an archive of one
 LOCAL = "tools/commit-private.local.txt"
 WARN_LIST = "tools/commit-warn.local.txt"   # untracked, same syntax: the LAN identifiers (addresses, MAC, serial); a match warns
-PRIVATE_DIRS = ("backups/", "firmware/", ".local/")
-DUMP_RE = re.compile(r"\.(bin|img|pup|nor|nand)$", re.I)
 SCISSORS = "# ------------------------ >8 ------------------------"
+# tools/licensed.py beside this check's own tools/ (the pinned copy when the hook runs it), never the checkout's
+LICENSED_PY = Path(__file__).resolve().parents[2] / "licensed.py"
+
+
+def _private_paths():
+    """tools/private_paths.py, found beside this check's own tools/: the private-path rules, one list with the
+    public export, the pre-push hook and CI"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("private_paths", str(Path(__file__).resolve().parents[2] / "private_paths.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _private_repo():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("private_repo", str(Path(__file__).resolve().parents[2] / "private_repo.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 LFS_IMAGES = ("gamedb/games/**/rating/**/*.jpg", "gamedb/games/**/rating/**/*.jpeg", "gamedb/games/**/rating/**/*.png",
               "gamedb/games/**/rating/sessions/**/shots/**", "gamedb/games/**/rating/sessions/**/raw/**")
 DASH5 = "-" * 5
@@ -234,7 +255,7 @@ def unquote(b):
 def licensed_hits(ctx, paths):
     if not paths:
         return []
-    r = subprocess.run([sys.executable, "-I", str(ctx.path("tools/licensed.py")), "file", *paths], cwd=ctx.root,
+    r = subprocess.run([sys.executable, "-I", str(LICENSED_PY), "--repo", str(ctx.root), "file", *paths], cwd=ctx.root,
                        capture_output=True, text=True)
     hits = [ln.rsplit(" ", 1) for ln in r.stdout.splitlines() if " " in ln]
     # exit 1 is "a path matched"; a crash exits 1 too (a traceback, no hit printed): that is a failure
@@ -389,9 +410,6 @@ def content_checks(ctx, files, nf, fps):
             ctx.warn(c.path, n)
 
 
-LOCAL_RE = re.compile(r"(^|/)[^/]*\.local\.[^/]*$")
-
-
 def run(ctx, files):
     nf, fps = fingerprints(ctx)
     data_checks(ctx, files, nf, fps)
@@ -413,18 +431,37 @@ def run(ctx, files):
             msg = ctx.message.split("\n" + SCISSORS, 1)[0]   # git commit -v: the diff below the line is not the message
             scan(ctx, pats, "the commit message", list(enumerate(msg.encode("utf-8", "surrogateescape").split(b"\n"), 1)))
     new = [c.path for c in files if c.status in ("A", "R", "*", "M")]
+    pp = _private_paths()
     for p in new:
-        if any(("/" + p).find("/" + d) >= 0 for d in PRIVATE_DIRS):
-            ctx.error(p, "a private path (%s never go into the repository)" % ", ".join(PRIVATE_DIRS))
-        elif LOCAL_RE.search(p) and not p.endswith(".example"):
-            ctx.error(p, "a private local file (*.local.*: the replace list, the NOR fingerprint and the like are untracked "
-                      "on purpose; git add -f does not make them committable)")
-        elif DUMP_RE.search(p):
-            ctx.error(p, "a flash dump or disk image by its name (the public export refuses .bin, .img, .pup, .nor, .nand)")
+        why = pp.refusal(p)
+        if why:
+            ctx.error(p, why)
         if any(PurePath(p).full_match(g) for g in LFS_IMAGES):
             b = ctx.staged_bytes(p)
-            if b is not None and not b.startswith(b"version https://git-lfs.github.com/spec/v1"):
+            if b is not None and nor_module().lfs_oid(b) is None:
                 ctx.error(p, "a rating image or session file stored as a plain file, not a Git LFS pointer "
                           "(.gitattributes: is git-lfs installed? git add it again)")
+    walnut_private_paths(ctx, pp, new)
     for p, g in licensed_hits(ctx, [c.path for c in files if c.status in ("A", "R", "*")]):
         ctx.error(p, "licensed game data (tools/licensed.py leak glob %s): never in the repository" % g)
+
+
+
+def walnut_private_paths(ctx, pp, paths):
+    """in the maintainer's clone (walnut-private beside main: tools/private_repo.py), the paths walnut-private
+    tracks (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's drops) are refused in main,
+    in case .git/info/exclude lost its lines; before the switch (no walnut-private) main still tracks them"""
+    if not paths or not _private_repo().is_maintainer(ctx.root):
+        return
+    r = subprocess.run([sys.executable, "-I", str(LICENSED_PY), "--repo", str(ctx.root), "names"], cwd=ctx.root,
+                       capture_output=True, text=True)
+    if r.returncode:
+        ctx.error(None, "tools/licensed.py names failed (exit %d): walnut-private's paths can't be told apart: %s"
+                  % (r.returncode, r.stderr.strip()[-300:]))
+        return
+    names = r.stdout.split()
+    for p in paths:
+        d = pp.dropped(p, names)
+        if d:
+            ctx.error(p, "walnut-private's file (%s), never main's: commit it with tools/private-git (is "
+                      ".git/info/exclude missing the private paths?)" % d)

@@ -15,6 +15,7 @@ import hashlib
 import io
 import lzma
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -226,18 +227,34 @@ def check_blob(fps, data, name="", depth=DEPTH, budget=None, game_data=None):
 
 
 LFS_MAGIC = b"version https://git-lfs.github.com/spec/v1"
+# every version line git-lfs's own pointer parser accepts (lfs/pointer.go: the current one and its two aliases);
+# the guards read a pointer the way git-lfs does, or a pointer it would upload could hide its object from them
+LFS_VERSIONS = (b"https://git-lfs.github.com/spec/v1", b"https://hawser.github.com/spec/v1", b"http://git-media.io/v/2")
+LFS_OID_RE = re.compile(rb"oid sha256:([0-9a-f]{64})")
 
 
 def lfs_oid(data):
-    """the SHA-256 (hex) a Git LFS pointer names, else None"""
-    if len(data) > 1024 or not data.startswith(LFS_MAGIC):
+    """the SHA-256 (hex) a Git LFS pointer names, else None: git-lfs's rules (at most 1024 bytes, surrounding white
+    space ignored, a first line "version <one of LFS_VERSIONS>", an "oid sha256:<64 hex>" line)"""
+    if len(data) > 1024:
         return None
-    for line in data.decode("ascii", "replace").splitlines():
-        if line.startswith("oid sha256:"):
-            oid = line[11:].strip().lower()
-            if len(oid) == 64 and all(c in "0123456789abcdef" for c in oid):
-                return oid
+    lines = data.strip().split(b"\n")
+    first = lines[0].strip().split(b" ", 1)
+    if len(first) != 2 or first[0] != b"version" or first[1].strip() not in LFS_VERSIONS:
+        return None
+    for line in lines[1:]:
+        m = LFS_OID_RE.fullmatch(line.strip())
+        if m:
+            return m[1].decode()
     return None
+
+
+def lfs_oids_loose(data):
+    """every "oid sha256:<64 hex>" in a small blob (at most 1024 bytes), pointer or not: the guards also read
+    those objects when they are in the local store, whatever the rest of the blob looks like"""
+    if len(data) > 1024:
+        return []
+    return [m.decode() for m in LFS_OID_RE.findall(data)]
 
 
 def lfs_read(lfs_dir, oid):
