@@ -512,6 +512,17 @@ the overflow drive (`/mnt/data_linux/Temp/ps3`), with only the base chroots on /
 
 - **Effort:** S. **Needs:** host. **Status:** not started. **Source:** games night 2026-10-28/29.
 
+### Update the server's pinned nginx image
+
+walnut.nanobyte.dev's nginx containers are pinned by digest (`nginx:stable-alpine@sha256:583b7f2f...`,
+nginx 1.30.6, since 2026-11-06) in four places: `servers/walnut.nanobyte.dev/docker-compose.yml`
+(walnut-repo, walnut-ccache), the site `Dockerfile`, and `deploy.sh`'s two `nginx -t` checks. Move all four
+to the current stable-alpine digest in one commit, check what the live server runs first, and deploy at a
+sitting. A half-done bump from 2026-11-20 (the first two files only) was dropped; its diff is in
+/mnt/data_linux/Temp/ps3/switch-backup-20261204/leftovers/nginx-digest.diff.
+
+- **Effort:** S. **Needs:** host, a server sitting. **Status:** not started. **Source:** the switch to GitHub, 2026-12-04.
+
 Older versions and the dated history: [archive/PLAN.md](../archive/PLAN.md),
 [archive/DESKTOP-PLAN.md](../archive/DESKTOP-PLAN.md), [archive/GAMEOS-HDD.md](../archive/GAMEOS-HDD.md),
 [archive/RELEASE-CANDIDATES.md](../archive/RELEASE-CANDIDATES.md),
