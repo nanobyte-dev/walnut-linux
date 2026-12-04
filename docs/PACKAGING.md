@@ -130,6 +130,32 @@ A free package too big for GitHub's runners (4 cores, 14 GB of disk, 6 hours a j
 3. `tools/prebuilt-upload.sh <name>`: puts the debs, the `-dbgsym` debs and the source package in a release `prebuilt-<name>-<version>` of the public repository (`nanobyte-dev/walnut-linux`, with `gh`) and writes `github-ci/prebuilt/<name>.sha256`. It refuses a `~dev` build, debs of another version, licensed content and a release that exists already (published files never change).
 4. Commit that file and `git push`: the package's workflow runs and testing gets it minutes later.
 
+### The maintainer's clone and walnut-private
+
+Main is GitHub's `nanobyte-dev/walnut-linux`. The private files (gamedb's `raw/` and `licensed/` folders,
+`packages/licensed/`, the `tools/*.local.txt` lists, `private/`) are in walnut-private, a second git directory
+at `.git/walnut-private` over the same work tree, pushed to the private `nanobyte-dev/walnut-linux-private`.
+`tools/private-git ARGS` runs git there; `tools/private_repo.py mode` says which kind of clone this is.
+Setting a clone up from the two repositories (done this way and checked on 2026-12-04):
+
+1. `git clone git@github.com:nanobyte-dev/walnut-linux.git` and `make hooks` in it.
+2. Append the private paths to main's `.git/info/exclude` (not `.gitignore`, which walnut-private reads too):
+   `gamedb/**/raw/`, `gamedb/*/*/licensed/`, `packages/licensed/`, `tools/*.local.txt`, `/private/`.
+3. `git clone --bare git@github.com:nanobyte-dev/walnut-linux-private.git .git/walnut-private`, then
+   `git --git-dir=.git/walnut-private config core.bare false`.
+4. walnut-private's `info/exclude` whitelists its paths: `*`, then `!gamedb/`, `!gamedb/**/`,
+   `!gamedb/**/raw/**`, `!gamedb/*/*/licensed/**`, `!packages/`, `!packages/licensed/`,
+   `!packages/licensed/**`, `!tools/`, `!tools/*.local.txt`, `!private/`, `!private/**`, one per line (every
+   directory on the way down needs its own `!dir/`). Its `info/attributes` is `* -filter -diff -merge -text`:
+   plain files, never LFS.
+5. `tools/private-git checkout -f main -- .`, `tools/private-git reset -q`, and `make hooks` again (it installs
+   walnut-private's own pre-push guard, which pushes only to the private repositories).
+6. Check: `tools/private_repo.py mode` says `maintainer`, and `git status` and `tools/private-git status` are
+   both clean.
+
+`git clean -x` or `git stash -a` deletes walnut-private's files, since main ignores them. New `tools/*.local.txt`
+lists are ignored by main's `.gitignore` too: add them with `tools/private-git add -f`.
+
 ### Licensed packages and the licensed suite
 
 A package is licensed when its Debian Section is `non-free/*` or `local/*` (game-data-packager marks non-redistributable data `local/`), or when its name is a licensed name. `tools/licensed.py` is the one place that answers it, and every guard below asks it: the names are every directory under `packages/licensed/` and `gamedb/*/*/licensed/`, the `[[licensed]]` entries of gamedb's `build.toml` files (every game's licensed data, also what has no directory of ours: game-data-packager's packages; in the public copy, which has no licensed directory, the names come from these), and the generic `ps3-games-licensed` (`GENERIC` in licensed.py: no game's, licensed in every checkout; the retired metapackage, below, whose published versions stay); the leak globs are `tools/licensed-files.txt` (the generic ones, Sony's `*.prx`/`*.sprx`) plus the `[[licensed]]` `leak_files` and every `dfsg-exclude.txt` entry. It fails closed: a list it can't read stops the guard. `licensed.py check` (in `make test`) wants every `gamedb/*/*/licensed/<pkg>/` declared in its own bundle's `build.toml`, no licensed name outside a licensed directory, a `local/*` or `non-free/*` Section on exactly the licensed packages of ours, and a checkout with all licensed directories or none; `check --since REV` that no name has left the set since REV. Today that is every package of the table in [Game data](#the-licensed-data-packages) and the retired metapackage `ps3-games-licensed`. A `[[licensed]]` entry's `builder` says how it is made: `source` (a source package of ours in `licensed/<pkg>/`), `script` (`licensed/<pkg>/<pkg>.sh` from the owner's own copy: `make licensed-data PKG=<pkg> INPUT=<the owner's CD image or archive>`) or `game-data-packager:<game>` (`make game-data`, below). `tools/gamedb/build-info.py` reads these for the Makefile.

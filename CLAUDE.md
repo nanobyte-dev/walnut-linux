@@ -41,6 +41,10 @@ The docs are indexed in docs/README.md. The plan is in docs/PLAN.md, the PS3 tes
   lists and private/ (reviews and audits). `make hooks` after cloning; the pre-push guard scans every commit
   and is never bypassed. Only the lead pushes, after checking `git log origin/main..HEAD` holds only reviewed
   commits. The old repository on git.tibich.com is the read-only archive (old commit IDs: tools/old-commit.sh).
+- Routes around the guards are off limits: no `gh pr merge --admin` (it skips the required check), no
+  GitHub web editor or contents API on main (they skip the pre-push guard), and no `git clean -x`/`-X` or
+  `git stash -a` in the work tree (they delete walnut-private's files). A contributor's PR is merged on GitHub
+  and checked out only in a clone without the hooks and keys.
 
 ## Security review
 Every change to the kernel, ps3rsx, Mesa, a patched system library, root helpers, sudoers, maintainer scripts,
