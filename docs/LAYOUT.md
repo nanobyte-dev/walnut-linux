@@ -281,7 +281,7 @@ shared input checks every target. The checks (`tools/commit_tests/checks/`): tom
 pinned ruff's F401/F811/F821/F841), shell (bash -n, ShellCheck, `|| true` after apt-get, docker run or a cp of
 build output, `pkill -f`, `find /`), private (the untracked `tools/public-replace.local.txt` and
 `tools/commit-private.local.txt` against the added lines and the message, secrets, `backups/`, rating images
-outside LFS, licensed paths; can't be skipped), deletions, gamedb (check.py and the published-entry rules),
+outside LFS, licensed paths; can't be skipped; in a contributor clone, which has neither the list nor walnut-private, the private-text part is skipped with a notice), deletions, gamedb (check.py and the published-entry rules),
 schema (tools/gamedb/schema.py), batches, desktop, versions, keyexpiry (the archive signing subkey: warns 120 days before it expires, errors 30 days before), reminders (docs/reminders.toml: a warning for each dated entry past its due date, never a failure; a malformed file is an error), palette, patch-register (tools/gamedb/patches.py),
 licensed, generated (workflows, doc blocks, gdp-manifest against its series) and docs (doclinks). An error
 refuses the commit; a deliberate exception is a line `Commit-Tests-Skip: <check>: <reason>` in the message.

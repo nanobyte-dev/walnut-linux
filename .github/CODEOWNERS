@@ -1,4 +1,26 @@
-# A pull request that changes CI (the workflows, among them the required check "submission: import, don't
-# merge", and the generator that writes them) needs the maintainer's review (the ruleset requires code owners).
+# The maintainer's review (the ruleset requires code owners) for what decides what is public and for what the jobs
+# holding secrets run from main: one approval from anyone else doesn't change these.
+# CI: the workflows (the required check "submission: import, don't merge" among them), their generator, the
+# publisher, the release and cache scripts
 /.github/ @chibicitiberiu
 /github-ci/ @chibicitiberiu
+# the privacy guards: the commit checks, the git hooks (pre-push, agent-guard and its hook config) and what they read
+/tools/commit_tests/ @chibicitiberiu
+/tools/hooks/ @chibicitiberiu
+/.claude/settings.json @chibicitiberiu
+/tools/private* @chibicitiberiu
+/tools/public-* @chibicitiberiu
+/tools/licensed* @chibicitiberiu
+/tools/leak-check.py @chibicitiberiu
+/tools/game_data.py @chibicitiberiu
+/tools/game-data-allow.txt @chibicitiberiu
+/tools/nor_fingerprint.py @chibicitiberiu
+# what else the secret-holding jobs run: the apt repository tool and keyrings and the package versions (publish),
+# the server's scripts (uploads), the GameDB tools (the site's deploy job builds the site with the upload key on
+# disk; the release's cache jobs hold the cache salt and run build-info.py)
+/apt-repo/ @chibicitiberiu
+/servers/ @chibicitiberiu
+/tools/pkgconf.py @chibicitiberiu
+/tools/pkg-dir.sh @chibicitiberiu
+/tools/deb-version.sh @chibicitiberiu
+/tools/gamedb/ @chibicitiberiu

@@ -513,11 +513,80 @@ class Private(Base):
         self.r.add("doc.md")
         self.bad("private", "private pattern", message="x\n\nCommit-Tests-Skip: private: please\n")
 
+    def owner_clone(self):
+        """walnut-private in the common git dir: the maintainer's clone"""
+        self.r.git("init", "-q", "--bare", str(self.r.dir / ".git/walnut-private"))
+
     def test_replace_list_required(self):
+        """the maintainer's clone without the list refuses every commit"""
+        self.owner_clone()
         (self.r.dir / "tools/public-replace.local.txt").unlink()
         self.r.write("doc.md", "fine\n")
         self.r.add("doc.md")
         self.bad("private", "nothing can be checked")
+
+    def test_contributor_clone_without_a_list_commits(self):
+        """Part 1: no list and no walnut-private is a contributor's clone (or CI's): a notice, no error"""
+        (self.r.dir / "tools/public-replace.local.txt").unlink()
+        self.r.write("doc.md", "fine %s\n" % self.r.token)     # nothing to tell it's private by here
+        self.r.add("doc.md")
+        found = self.r.run(["private"])
+        self.assertEqual([f for f in found if f[1] == "error"], [])
+        self.assertTrue(any(f[1] == "notice" and "contributor clone" in f[3] for f in found), found)
+
+    def test_contributor_clone_still_refuses_secrets(self):
+        (self.r.dir / "tools/public-replace.local.txt").unlink()
+        self.r.write("k.txt", "-" * 5 + "BEGIN OPENSSH " + "PRIVATE KEY" + "-" * 5 + "\nabc\n")
+        self.r.add("k.txt")
+        self.bad("private", "private key")
+        self.r.git("rm", "-q", "--cached", "k.txt")
+        self.bad("private", "GitHub token", message="ghp_" + "a" * 36 + "\n")
+
+    def test_a_list_is_used_in_a_contributor_clone(self):
+        """no walnut-private, but a list: it is always used"""
+        self.r.write("doc.md", "x %s\n" % self.r.token)
+        self.r.add("doc.md")
+        self.bad("private", "private pattern")
+
+    def test_env_cant_make_the_owner_clone_a_contributors(self):
+        self.owner_clone()
+        (self.r.dir / "tools/public-replace.local.txt").unlink()
+        self.r.write("doc.md", "fine\n")
+        self.r.add("doc.md")
+        for k, v in (("WALNUT_CONTRIBUTOR_MODE", "1"), ("WALNUT_PRIVATE_GIT", str(self.r.dir / "nowhere"))):
+            old = os.environ.get(k)
+            os.environ[k] = v
+            try:
+                self.bad("private", "nothing can be checked")
+            finally:
+                if old is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old
+
+    def test_walnut_private_here_reads_only_the_disk(self):
+        """the git variables don't move the lookup (GIT_COMMON_DIR at a directory without walnut-private), and a
+        root git can't read fails closed"""
+        sys.path.insert(0, str(HERE.parent / "checks"))
+        priv = core.load_check("private")
+        ctx = core.Ctx(self.r.dir, "hook", [], message="x\n")
+        self.assertFalse(priv.walnut_private_here(ctx))
+        self.owner_clone()
+        other = Scratch()
+        self.addCleanup(other.close)
+        saved = {k: os.environ.get(k) for k in ("GIT_COMMON_DIR", "GIT_DIR", "WALNUT_CONTRIBUTOR_MODE")}
+        os.environ.update(GIT_COMMON_DIR=str(other.dir / ".git"), GIT_DIR=str(other.dir / ".git"), WALNUT_CONTRIBUTOR_MODE="1")
+        try:
+            self.assertTrue(priv.walnut_private_here(ctx))
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        nowhere = Path(tempfile.mkdtemp(prefix="commit-tests-nogit-"))
+        self.addCleanup(shutil.rmtree, nowhere, True)
+        self.assertTrue(priv.walnut_private_here(core.Ctx(nowhere / "missing", "hook", [], message="x\n")))
 
     def test_local_list(self):
         self.r.write("tools/commit-private.local.txt", "literal:%s-local\n" % self.r.token)
@@ -587,11 +656,29 @@ class Private(Base):
         self.assertEqual(self.worktree_errors(wt), [])
 
     def test_linked_worktree_without_any_list_is_still_refused(self):
+        """a linked worktree of the maintainer's clone (walnut-private in the common git dir) stays fail-closed"""
+        self.owner_clone()
         wt = self.linked_worktree()
         (self.r.dir / "tools/public-replace.local.txt").unlink()
         (wt / "doc.md").write_text("fine\n")
         subprocess.run(["git", "-C", str(wt), "add", "doc.md"], check=True, env=ENV)
         self.assertTrue(any("nothing can be checked" in f[3] for f in self.worktree_errors(wt)))
+        old = os.environ.get("WALNUT_CONTRIBUTOR_MODE")
+        os.environ["WALNUT_CONTRIBUTOR_MODE"] = "1"
+        try:
+            self.assertTrue(any("nothing can be checked" in f[3] for f in self.worktree_errors(wt)))
+        finally:
+            if old is None:
+                os.environ.pop("WALNUT_CONTRIBUTOR_MODE", None)
+            else:
+                os.environ["WALNUT_CONTRIBUTOR_MODE"] = old
+
+    def test_contributors_linked_worktree_without_any_list_commits(self):
+        wt = self.linked_worktree()
+        (self.r.dir / "tools/public-replace.local.txt").unlink()
+        (wt / "doc.md").write_text("fine\n")
+        subprocess.run(["git", "-C", str(wt), "add", "doc.md"], check=True, env=ENV)
+        self.assertEqual(self.worktree_errors(wt), [])
 
     # G6: $WALNUT_PUBLIC_REPLACE adds to the default list, never replaces it; the list should be mode 600
     def with_env(self, value):

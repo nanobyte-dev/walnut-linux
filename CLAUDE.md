@@ -44,7 +44,8 @@ The docs are indexed in docs/README.md. The plan is in docs/PLAN.md, the PS3 tes
 - Routes around the guards are off limits: no `gh pr merge --admin` (it skips the required check), no
   GitHub web editor or contents API on main (they skip the pre-push guard), and no `git clean -x`/`-X` or
   `git stash -a` in the work tree (they delete walnut-private's files). A contributor's PR is merged on GitHub
-  and checked out only in a clone without the hooks and keys.
+  and checked out only in a clone without the hooks and keys. tools/hooks/agent-guard.py refuses these (and
+  `gh api` writes to contents/ and git/refs).
 
 ## Security review
 Every change to the kernel, ps3rsx, Mesa, a patched system library, root helpers, sudoers, maintainer scripts,

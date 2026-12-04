@@ -7,7 +7,7 @@
 #   build/src/<dir>/ next to them. A package is licensed when tools/leak-check.py says so, which asks
 #   tools/licensed.py (its Section non-free/* or local/*, or a licensed name); licensed.py check runs
 #   first, and declarations that disagree or can't be read stop the publish.
-#   Refused: a free package (CI publishes those), a ~dev version (commit, rebuild), a version
+#   Refused: a free package (CI publishes those), a ~dev or ~local version (commit, rebuild), a version
 #   already published with other bytes (the suite keeps every file forever: a new file needs a new
 #   version; apt-repo/walnut-repo.py --strict), and a new package whose name, or a name in its
 #   Provides/Replaces/Conflicts/Breaks, is Debian's at the pinned snapshot or one of ours
@@ -58,6 +58,7 @@ for f in "${files[@]}"; do
 	*) echo "!! not a .deb or .dsc: $f" >&2; bad=1 ;;
 	esac
 	case ${f##*/} in *~dev*) echo "!! a dev build (commit, rebuild): $f" >&2; bad=1 ;; esac
+	case ${f##*/} in *~local*) echo "!! a local build (licensed versions are never ~local; rebuild): $f" >&2; bad=1 ;; esac
 done
 [ -z "$bad" ] || exit 1
 echo ">> ${#files[@]} files for the licensed suite:"; printf '   %s\n' "${files[@]##*/}"

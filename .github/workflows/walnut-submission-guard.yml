@@ -3,6 +3,10 @@
 # folder or a gamedb raw/ file to main. A played session sent as a pull request is validated by
 # validate-submission.yml and then IMPORTED by tools/gamedb/submissions.py (which commits the session's
 # folder without the raw evidence, which stays private); pressing Merge would publish the raw files.
+# It also fails on every other path tools/private_paths.py calls private by where it is (its drops, among
+# them packages/*/<licensed name>/, and gamedb's licensed/ directories), in any case. The licensed names
+# (tools/licensed.py, from the build.toml [[licensed]] entries) are written in here by the generator, so a
+# new one needs a run of it (gen-workflows.py --check notices).
 # It runs on pull_request (never pull_request_target) with no secrets and a read-only token, and it only
 # reads file names: git lists what the pull request changes, nothing from the pull request is run. No
 # paths filter: a required check that doesn't run never reports. Make it a required status check in the
@@ -30,13 +34,89 @@ jobs:
           fetch-depth: 2  # the pull request's merge commit and its first parent, the base
           lfs: false
           persist-credentials: false
-      - name: No submissions/ folder and no raw/ file
+      - name: No submissions/ folder, no raw/ file, no other private path
         run: |
           set -euo pipefail
           git diff -z --name-only --diff-filter=ACMRT HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          # the private paths of tools/private_paths.py's drop rules (tools/test_release_infra.py checks they agree)
           tr '\0' '\n' < "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/names"
-          grep -E '^submissions/|^gamedb/(.+/)?raw/|^private/|^packages/licensed/|^gamedb/[^/]+/[^/]+/licensed/|\.local\.txt$' "$RUNNER_TEMP/names" | head -20 > "$RUNNER_TEMP/bad" || [ $? -eq 1 ]
+          # tools/private_paths.py's private paths by where they are (tools/test_release_infra.py checks they agree)
+          cat > "$RUNNER_TEMP/private" <<'EOF'
+          ^submissions/
+          ^gamedb/(.+/)?raw/
+          ^gamedb/(.+/)?licensed/
+          ^private/
+          ^packages/licensed/
+          \.local\.txt$
+          ^packages/.+/classicube-data/
+          ^packages/.+/dayofthetentacle-de-data/
+          ^packages/.+/dayofthetentacle-en-data/
+          ^packages/.+/dayofthetentacle-es-data/
+          ^packages/.+/dayofthetentacle-floppy-de-data/
+          ^packages/.+/dayofthetentacle-floppy-en-data/
+          ^packages/.+/dayofthetentacle-floppy-es-data/
+          ^packages/.+/dayofthetentacle-floppy-fr-data/
+          ^packages/.+/dayofthetentacle-floppy-it-data/
+          ^packages/.+/dayofthetentacle-fr-data/
+          ^packages/.+/dayofthetentacle-it-data/
+          ^packages/.+/diablo-data/
+          ^packages/.+/diablo-hellfire-data/
+          ^packages/.+/doom-wad/
+          ^packages/.+/doom2-wad/
+          ^packages/.+/fate-of-atlantis-de-data/
+          ^packages/.+/fate-of-atlantis-en-data/
+          ^packages/.+/fate-of-atlantis-es-data/
+          ^packages/.+/fate-of-atlantis-floppy-de-data/
+          ^packages/.+/fate-of-atlantis-floppy-es-data/
+          ^packages/.+/fate-of-atlantis-fr-data/
+          ^packages/.+/fate-of-atlantis-it-data/
+          ^packages/.+/heretic-wad/
+          ^packages/.+/hexen-deathkings-wad/
+          ^packages/.+/hexen-wad/
+          ^packages/.+/loom-ega-data/
+          ^packages/.+/loom-ega-de-data/
+          ^packages/.+/loom-ega-es-data/
+          ^packages/.+/loom-ega-fr-data/
+          ^packages/.+/monkey-island2-de-alt-data/
+          ^packages/.+/monkey-island2-de-data/
+          ^packages/.+/monkey-island2-en-data/
+          ^packages/.+/monkey-island2-es-data/
+          ^packages/.+/monkey-island2-fr-data/
+          ^packages/.+/monkey-island2-it-alt-data/
+          ^packages/.+/monkey-island2-it-data/
+          ^packages/.+/plutonia-wad/
+          ^packages/.+/ps3-games-licensed/
+          ^packages/.+/quake-music/
+          ^packages/.+/quake-registered/
+          ^packages/.+/quake-rerelease/
+          ^packages/.+/quake-rerelease-armagon/
+          ^packages/.+/quake-rerelease-dimension-of-the-machine/
+          ^packages/.+/quake-rerelease-dissolution/
+          ^packages/.+/quake-rerelease-dopa/
+          ^packages/.+/quake-shareware/
+          ^packages/.+/quake2-demo-data/
+          ^packages/.+/quake2-full-data/
+          ^packages/.+/quake2-music/
+          ^packages/.+/quake3-data/
+          ^packages/.+/quake3-team-arena-data/
+          ^packages/.+/rct2-data/
+          ^packages/.+/roller-coaster-tycoon2-data/
+          ^packages/.+/roller-coaster-tycoon2-wacky-worlds-time-twister-data/
+          ^packages/.+/sauerbraten-data/
+          ^packages/.+/sauerbraten-nonfree-data/
+          ^packages/.+/secret-of-monkey-island-de-data/
+          ^packages/.+/secret-of-monkey-island-en-data/
+          ^packages/.+/secret-of-monkey-island-floppy-de-data/
+          ^packages/.+/secret-of-monkey-island-floppy-en-data/
+          ^packages/.+/secret-of-monkey-island-floppy-es-data/
+          ^packages/.+/secret-of-monkey-island-fr-data/
+          ^packages/.+/secret-of-monkey-island-it-data/
+          ^packages/.+/tnt-wad/
+          ^packages/.+/transport-tycoon-deluxe-data/
+          ^packages/.+/transport-tycoon-deluxe-music/
+          ^packages/.+/transport-tycoon-deluxe-music-fm/
+          ^packages/.+/tyrian-data/
+          EOF
+          grep -iEf "$RUNNER_TEMP/private" "$RUNNER_TEMP/names" | head -20 > "$RUNNER_TEMP/bad" || [ $? -eq 1 ]
           bad=$(cat "$RUNNER_TEMP/bad")
           if [ -n "$bad" ]; then
             echo "::error title=Do not merge::This pull request adds a submissions/ folder, a raw/ file or another private path to main. Do not merge it: the maintainer imports a played session with tools/gamedb/submissions.py, which keeps the raw files private."

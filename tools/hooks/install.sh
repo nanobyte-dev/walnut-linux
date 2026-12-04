@@ -6,7 +6,11 @@
 #  - .git/hooks/pre-commit and commit-msg: stubs that run the pinned tools/hooks/<name> (the commit tests);
 #  - .git/hooks/pre-push: a stub that runs the pinned tools/hooks/pre_push.py (the push guard);
 #  - in the maintainer's clone (walnut-private beside it: tools/private_repo.py), walnut-private's own pre-push,
-#    which refuses every URL but the private repositories (pre_push.py --private-repo).
+#    which refuses every URL but the private repositories (pre_push.py --private-repo), and the two-repository
+#    setup (tools/private_repo.py setup): main's .git/info/exclude gets walnut-private's paths (missing lines
+#    appended), walnut-private's info/exclude whitelist and info/attributes are written when they have no rule
+#    (other rules are reported with the fix, never rewritten), and a tools/*.local.txt walnut-private doesn't
+#    track is reported.
 # So a checked-out pull request, another branch or an uncommitted edit never decides what the hooks run. For a
 # developer changing the commit checks or the guard: the hooks keep running main's last committed version until
 # `make hooks` after the commit (make commit-tests runs the work tree's checks by hand meanwhile); the push guard
@@ -15,7 +19,8 @@
 # replaced only when it is exactly the hook `git lfs install` writes, since the guard runs it (git lfs pre-push)
 # after its own checks. Any other hook that is there and isn't ours is not overwritten.
 # --check (make test's commit-hooks suite): exit 1 unless the stubs are installed as this script writes them and
-# the pinned copy is byte for byte main's last commit of the guard's list (and holds nothing else).
+# the pinned copy is byte for byte main's last commit of the guard's list (and holds nothing else), and in the
+# maintainer's clone that the two-repository setup is right (it writes nothing).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 dir=$(git rev-parse --git-path hooks)
@@ -117,6 +122,7 @@ if [ "${1:-}" = --check ]; then
 		if [ ! -x "$f" ] || [ "$(cat "$f")" != "$(stub private-pre-push)" ]; then
 			echo "!! $f is not walnut-private's guard: make hooks"; bad=1
 		fi
+		python3 -I tools/private_repo.py setup --check || bad=1
 	fi
 	[ $bad = 1 ] || echo "commit hooks installed: pre-commit, commit-msg, pre-push (pinned from main)"
 	exit $bad
@@ -145,5 +151,6 @@ if [ -n "$private_dir" ]; then
 		stub private-pre-push > "$f.tmp" && chmod 755 "$f.tmp" && mv "$f.tmp" "$f"
 		echo ">> $f -> walnut-private's guard (private repositories only)"
 	fi
+	python3 -I tools/private_repo.py setup || bad=1
 fi
 exit $bad

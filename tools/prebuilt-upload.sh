@@ -6,6 +6,7 @@
 # prebuilt-<pkg>-<version>, and github-ci/prebuilt/<pkg>.sha256 pins them. Commit that file and git push:
 # the package's workflow fetches and checks them and the
 # testing publisher takes them; "Run workflow" with stable publishes the same files to stable.
+# (A BUILD=xcc package's clean build has the plain version, never ~local: tools/deb-version.sh.)
 # Refused: a ~dev build, a build whose version isn't this commit's, licensed content, a release
 # that exists already (published files never change: a new build needs a new version).
 set -euo pipefail
@@ -17,6 +18,7 @@ pd=$(tools/pkg-dir.sh "$pkg")
 . "$pd/package.conf"
 [ "${BUILD:-}" = xcc ] || { echo "!! $pkg is built by CI (BUILD=${BUILD:-native}), not uploaded" >&2; exit 1; }
 n=$(tools/deb-version.sh "$pkg" | sed -n 1p)
+case $n in *~local*) echo "!! $pkg's version is a local one ($n), not the official one" >&2; exit 1 ;; esac
 case $n in *~dev*) echo "!! uncommitted changes to $pkg ($n): commit, rebuild" >&2; exit 1 ;; esac
 ver="$VERSION+ps3.$n"
 debs=(build/debs/"$pkg"/*_"${ver#*:}"_*.deb)

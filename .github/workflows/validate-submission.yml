@@ -5,8 +5,8 @@
 # It runs on pull_request (never pull_request_target): no secrets, a read-only token it doesn't use. The checker
 # comes from the base branch; the pull request is fetched into an empty git directory and read as data (its merge
 # commit, nothing checked out, nothing of it run). It comments and labels nothing: it passes or fails, and
-# tools/gamedb/submissions.py runs the same check again on our PC before anything is imported. A first-time
-# contributor's run waits for a maintainer's "Approve and run" (GitHub's default for forks).
+# tools/gamedb/submissions.py runs the same check again on our PC before anything is imported. Every outside
+# contributor's run waits for a maintainer's "Approve and run" (the repository's setting: all external contributors).
 name: "walnut: validate submission"
 
 on:

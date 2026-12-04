@@ -18,7 +18,8 @@
 # Secrets come with `secrets: inherit` in the caller (environment secrets, the stable signing keys, reach a called
 # workflow's jobs no other way); a step sees only the ones it references. WALNUT_DEPLOY_KEY (uploads), WALNUT_CCACHE_AUTH
 # (the shared ccache) and WALNUT_CACHE_SALT (Actions cache keys) are referenced by trusted jobs only, never by
-# build-external (workflow_lint refuses it).
+# build-external (workflow_lint refuses it). The jobs with a secret or an environment (build, stable-gate, publish) and
+# the pkg-<name>.yml callers run only in our repository (`github.repository == ...`): a fork builds and publishes nothing.
 # docs/release/ALPHA.md M6.
 name: "(shared) build one package"
 
@@ -43,7 +44,7 @@ permissions:
 
 jobs:
   build:
-    if: inputs.tier == 'trusted'
+    if: github.repository == 'nanobyte-dev/walnut-linux' && inputs.tier == 'trusted'
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -186,7 +187,7 @@ jobs:
     needs: publish-check
     # always(): without a status function the implicit success() is false whenever any ancestor was skipped (build-external
     # always is, for a trusted package), and the gate would be skipped with the run green
-    if: always() && needs.publish-check.result == 'success' && inputs.target == 'stable' && !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)
+    if: github.repository == 'nanobyte-dev/walnut-linux' && always() && needs.publish-check.result == 'success' && inputs.target == 'stable' && !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)
     runs-on: ubuntu-24.04
     environment: walnut-stable-review
     steps:
@@ -194,7 +195,7 @@ jobs:
 
   publish:
     needs: [build, build-external, publish-check, stable-gate]
-    if: always() && inputs.target == 'stable' && needs.publish-check.result == 'success' && (needs.stable-gate.result == 'success' || (needs.stable-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)))
+    if: github.repository == 'nanobyte-dev/walnut-linux' && always() && inputs.target == 'stable' && needs.publish-check.result == 'success' && (needs.stable-gate.result == 'success' || (needs.stable-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)))
     runs-on: ubuntu-24.04
     environment: walnut-stable
     steps:

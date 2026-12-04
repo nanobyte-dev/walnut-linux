@@ -16,7 +16,7 @@ the stamp (the date of the commit the version stands for) filled in by tools/deb
 so every debug build installs next to the others.
 
 Root defines.toml: a "ps3" suite (our changelog's distribution) whose ABI suffix +ps3.<N>
-tools/deb-prepare.sh fills in, accepting +ps3.<N> and +ps3.<N>~dev<stamp> revisions; no
+tools/deb-prepare.sh fills in, accepting +ps3.<N> and +ps3.<N>~dev<stamp> and +ps3.<N>~local revisions; no
 initramfs dependency (Petitboot boots /boot/vmlinux-<release> directly, root on USB or NFS)
 and no AppArmor recommendation (not in our config); no linux-libc-dev, docs, source or
 unversioned tools packages (those stay Debian's: our repository's pins would otherwise
@@ -56,11 +56,11 @@ diff --git a/debian/config/defines.toml b/debian/config/defines.toml
  revision_regex = '\d+(\.\d+)?(\+deb13u\d+)?~bpo12\+\d+'
  
 +# PS3 builds (the ps3 project): version <debian revision>+ps3.<N>, or +ps3.<N>~dev<stamp> for
-+# test builds; the ABI suffix (+ps3.<N>) is filled in by tools/deb-prepare.sh
++# test builds, +ps3.<N>~local for a clean build outside CI; the ABI suffix (+ps3.<N>) is filled in by tools/deb-prepare.sh
 +[[debianrelease]]
 +name_regex = 'ps3'
 +abi_suffix = '@PS3_ABI_SUFFIX@'
-+revision_regex = '\d+(\.\d+)?(\+deb13u\d+)?\+ps3\.\d+(~dev\d+)?'
++revision_regex = '\d+(\.\d+)?(\+deb13u\d+)?\+ps3\.\d+(~dev\d+|~local)?'
 +
  # Use default rules for any suite with no explicit config
  [[debianrelease]]

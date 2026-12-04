@@ -13,6 +13,13 @@ output there as on the maintainer's clone wherever their output is published.
   private_repo.py ls-files [-o] [-z] [-- PATHSPEC...]
                                              the files git tracks, from both repositories in the maintainer's
                                              clone (-o: also the untracked ones neither repository ignores)
+  private_repo.py setup [--check]            in the maintainer's clone (make hooks runs it): main's info/exclude
+                                             has MAIN_EXCLUDE (missing lines are appended), walnut-private's
+                                             info/exclude is PRIVATE_EXCLUDE and its info/attributes
+                                             PRIVATE_ATTRIBUTES (written when they have no rule; a file with other
+                                             rules is reported, never rewritten); warns about a tools/*.local.txt
+                                             walnut-private doesn't track. --check writes nothing. Exit 1 when
+                                             something is still wrong; nothing to do in a contributor clone.
 
 The environment: WALNUT_CONTRIBUTOR_MODE=1 makes any clone a contributor clone (tests, and to check what a
 contributor sees); WALNUT_PRIVATE_GIT=DIR names walnut-private's git directory (tests; it still counts only in a
@@ -24,6 +31,19 @@ import sys
 from pathlib import Path
 
 GITDIR_NAME = "walnut-private"
+# the two-repository setup (docs/PACKAGING.md "The maintainer's clone and walnut-private"), one list for make hooks
+# (setup) and its test against tools/private_paths.py's drops (tools/test_private_paths.py):
+# main's .git/info/exclude hides walnut-private's paths from main (not .gitignore, which walnut-private reads too)
+MAIN_EXCLUDE = ("gamedb/**/raw/", "gamedb/*/*/licensed/", "tools/*.local.txt", "/private/", "packages/licensed/")
+MAIN_EXCLUDE_COMMENT = "# walnut-private's files (the maintainer's clone only; tools/private_repo.py, docs/PACKAGING.md)"
+# walnut-private's info/exclude: a whitelist (order matters; every directory on the way down is re-included)
+PRIVATE_EXCLUDE = ("*", "!gamedb/", "!gamedb/**/", "!gamedb/**/raw/**", "!gamedb/*/*/licensed/**", "!packages/",
+                   "!packages/licensed/", "!packages/licensed/**", "!tools/", "!tools/*.local.txt", "!private/",
+                   "!private/**")
+PRIVATE_EXCLUDE_COMMENT = ("# walnut-private tracks only the private paths (whitelist; every directory on the way "
+                           "down is re-included)")
+# walnut-private's info/attributes: plain files, never LFS
+PRIVATE_ATTRIBUTES = ("* -filter -diff -merge -text",)
 GIT_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
            "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
 
@@ -90,6 +110,74 @@ def ls_files(root=".", pathspecs=(), others=False):
     return sorted(out)
 
 
+def rules(path):
+    """the rule lines of an exclude or attributes file (no comments, no blank lines), [] when it is missing"""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="surrogateescape")
+    except FileNotFoundError:
+        return []
+    return [ln.rstrip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def _append(path, comment, lines):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = path.read_bytes() if path.exists() else b""
+    with open(path, "ab") as f:
+        if old and not old.endswith(b"\n"):
+            f.write(b"\n")
+        f.write(("\n".join(([comment] if comment else []) + list(lines)) + "\n").encode())
+
+
+def setup(root=".", write=True, out=sys.stdout):
+    """checks (and with write, completes) the maintainer's two-repository setup; True when it is right"""
+    d = private_gitdir(root)
+    if d is None:
+        return True
+    top = toplevel(root)
+    common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    ok = True
+
+    def say(s):
+        print(s, file=out)
+
+    main_ex = common / "info" / "exclude"
+    have = rules(main_ex)
+    missing = [ln for ln in MAIN_EXCLUDE if ln not in have]
+    if missing and write:
+        text = main_ex.read_text(errors="surrogateescape") if main_ex.exists() else ""
+        _append(main_ex, None if MAIN_EXCLUDE_COMMENT in text.splitlines() else MAIN_EXCLUDE_COMMENT, missing)
+        say(">> %s: added walnut-private's paths (%s), so main doesn't see them" % (main_ex, " ".join(missing)))
+    elif missing:
+        say("!! %s lacks walnut-private's paths %s: main's git status shows the private files (make hooks adds them)"
+            % (main_ex, " ".join(missing)))
+        ok = False
+    for path, want, comment, what in ((d / "info" / "exclude", PRIVATE_EXCLUDE, PRIVATE_EXCLUDE_COMMENT, "whitelist"),
+                                      (d / "info" / "attributes", PRIVATE_ATTRIBUTES, None, "attributes")):
+        have = rules(path)
+        if have == list(want):
+            continue
+        if not have and write:
+            _append(path, comment, want)
+            say(">> %s: walnut-private's %s written" % (path, what))
+        elif not have:
+            say("!! %s has no rules: walnut-private's %s is missing (make hooks writes it)" % (path, what))
+            ok = False
+        else:
+            say("!! %s is not walnut-private's %s (left alone; docs/PACKAGING.md): its rules should be exactly:\n   %s"
+                % (path, what, "\n   ".join(want)))
+            ok = False
+    # main's .gitignore lists some tools/*.local.txt, which hides a new one from walnut-private: add -f it
+    r = subprocess.run(private_git_cmd(root) + ["-C", str(top), "ls-files", "-z", "--", "tools/"], capture_output=True)
+    tracked = set(r.stdout.decode("utf-8", "surrogateescape").split("\0")) if r.returncode == 0 else set()
+    for f in sorted((top / "tools").glob("*.local.txt")):
+        rel = "tools/" + f.name
+        if f.is_file() and rel not in tracked:
+            say("!! %s is not in walnut-private (main's .gitignore hides it from walnut-private's status): "
+                "tools/private-git add -f %s, then commit it there" % (rel, rel))
+    return ok
+
+
 def main(argv):
     if not argv:
         print(__doc__, file=sys.stderr)
@@ -127,6 +215,11 @@ def main(argv):
             return 2
         sys.stdout.write("".join(f + ("\0" if zero else "\n") for f in files))
         return 0
+    if cmd == "setup":
+        if rest not in ([], ["--check"]):
+            print("private_repo: setup [--check]", file=sys.stderr)
+            return 2
+        return 0 if setup(".", write=not rest) else 1
     print("private_repo: unknown command %s" % cmd, file=sys.stderr)
     return 2
 

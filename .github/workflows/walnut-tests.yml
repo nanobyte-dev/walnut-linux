@@ -1,9 +1,13 @@
-# The host test suites (tools/run-tests.sh, `make test`) and ShellCheck on every push to main and every pull
-# request. No secrets, no environment, a read-only token: it runs code of the pull request and of main, so
+# The host test suites (tools/run-tests.sh, `make test`), the commit checks over what the pull request or the push
+# changes (tools/commit_tests/run.py --range, in contributor mode: CI has no private lists, so the private-text
+# check is skipped and the maintainer's pre-push hook is that check) and ShellCheck on every push to main and every
+# pull request. No secrets, no environment, a read-only token: it runs code of the pull request and of main, so
 # nothing it can reach is worth taking. A suite that cannot run on the runner is a failure unless
 # its tools/tests.toml block lists it in ci_skip with a reason (`run-tests.sh --ci`); a missing prerequisite never reads as a pass.
 # gen-workflows.py --check refuses a secret, an environment or a write permission in a workflow that runs on
-# pull_request. Set the repository to require approval for all outside collaborators' runs (a GitHub setting); the lint here is hygiene, the boundary is GitHub's no-secrets rule for fork runs.
+# pull_request. The repository requires a maintainer's approval before any outside contributor's run (Settings,
+# Actions: approval for all external contributors, not only first-time ones); the lint here is hygiene, the boundary
+# is GitHub's no-secrets rule for fork runs.
 name: "walnut: tests"
 
 on:
@@ -21,7 +25,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: walnut-tests-${{ github.ref }}
+  # a newer run of a pull request cancels the older one; a push to main never cancels another push's run (its commit
+  # checks cover only that push's commits)
+  group: walnut-tests-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -58,8 +64,32 @@ jobs:
           path: build/tmp/tests/
           retention-days: 7
           if-no-files-found: ignore
+      - name: The commit checks over what the pull request or the push changes
+        id: commits
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        continue-on-error: true  # ShellCheck below still runs; the last step fails the job
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # a CI checkout is a contributor clone (no walnut-private, no private lists): the private-text check is skipped
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            # the checkout is GitHub's merge commit (base, then the pull request's head): HEAD^1..HEAD is what the
+            # pull request changes in main, the work tree the checks read is that result, and the range's messages
+            # are the pull request's commits
+            git rev-parse -q --verify 'HEAD^2' >/dev/null || { echo "::error::the checkout is not the pull request's merge commit"; exit 1; }
+            range="HEAD^1..HEAD"
+          else
+            # a push to main: the ruleset forbids force pushes, so what main was before is in the history
+            git cat-file -e "${BEFORE}^{commit}" 2>/dev/null \
+              || { echo "::error::the commit before the push ($BEFORE) is not in the history: nothing to check against"; exit 1; }
+            range="$BEFORE..HEAD"
+          fi
+          echo "commit checks over $range"
+          python3 -I tools/commit_tests/run.py --range "$range"
       - name: ShellCheck and the shell patterns over every tracked script
         run: python3 -I tools/commit_tests/run.py --all --only shell
-      - name: The suites' verdict
-        if: steps.suites.outcome == 'failure'
+      - name: The verdict of the suites and the commit checks
+        if: steps.suites.outcome == 'failure' || steps.commits.outcome == 'failure'
         run: exit 1

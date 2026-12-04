@@ -11,6 +11,8 @@
 # a skipped gate means an allowlisted actor, and a rejected or timed-out gate already ends the run red.
 # This holds while the owner is main's only writer: before anyone else gets write, require a pull request with
 # the owner's review on main (a ruleset), or put the reviewer back on walnut-site and walnut-stable.
+# Both jobs run only in nanobyte-dev/walnut-linux (`github.repository`): a fork's push publishes nothing
+# (github-ci/gen-workflows.py --check wants that term in every job with a secret or an environment).
 name: Walnut site
 
 on:
@@ -45,7 +47,7 @@ permissions:
 jobs:
   site-gate:
     # a publish by someone not on the allowlist waits here for the reviewers of walnut-site-review (no secrets)
-    if: ${{ !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor) }}
+    if: ${{ github.repository == 'nanobyte-dev/walnut-linux' && !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor) }}
     runs-on: ubuntu-24.04
     environment: walnut-site-review
     steps:
@@ -53,7 +55,7 @@ jobs:
   publish:
     needs: site-gate
     # always(): the job runs after a skipped gate too, but only for someone on the allowlist
-    if: ${{ always() && (needs.site-gate.result == 'success' || (needs.site-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor))) }}
+    if: ${{ github.repository == 'nanobyte-dev/walnut-linux' && always() && (needs.site-gate.result == 'success' || (needs.site-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor))) }}
     # one publish at a time, on the job, not the workflow: a run waiting in site-gate holds up no other run
     concurrency:
       group: walnut-site

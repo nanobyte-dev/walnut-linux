@@ -57,7 +57,7 @@ A `debsrc` package from outside Debian's main sets `COMPONENT`. `yquake2` and `g
 
 A native Debian source (format `3.0 (native)`, no orig tarball: `game-data-packager`) works the same way: our quilt series is pushed onto the tree, the changelog entry is `<version>+ps3.N` (`dch --preserve` keeps the tree's name), and the new source package is the patched tree itself (without quilt's `.pc`), `debian/patches/ps3/` riding along as the record.
 
-**Versions.** N is the commit count up to the last commit that touched the package's directory, the sources its `package.conf` `VERSION_PATHS` names, or the shared packaging tools (`tools/deb-version.sh`), so versions only grow. A `VERSION_PATHS` entry is a file, a directory or a pattern read the way GitHub reads its workflows' path filters (`github-ci/gen-workflows.py` passes the same strings): `*` within one path component, `**` across them. A build from a tree with uncommitted changes is a dev build, `N+1~dev<stamp>`: it sorts above the current release and below the next one, and only `make deploy` installs it (no suite takes one). A consequence: any commit to `tools/deb-*.sh` or `build-containers/Dockerfile.deb` shifts the N of every package. Every commit on main adds one to the count (main's history is linear), so a later commit never gives a smaller N; `tools/test_version_floor.py` checks that no package's computed N is below the one in `tools/version-floor.txt` (the numbers published so far; the network is not needed; `--update` raises the table after a publish).
+**Versions.** N is the commit count up to the last commit that touched the package's directory, the sources its `package.conf` `VERSION_PATHS` names, or the shared packaging tools (`tools/deb-version.sh`), so versions only grow. A `VERSION_PATHS` entry is a file, a directory or a pattern read the way GitHub reads its workflows' path filters (`github-ci/gen-workflows.py` passes the same strings): `*` within one path component, `**` across them. A build from a tree with uncommitted changes is a dev build, `N+1~dev<stamp>`: it sorts above the current release and below the next one, and only `make deploy` installs it (no suite takes one). A clean build outside CI of a free package is `N~local` (for example `0.1610~local`): it sorts just below the official `N`, so the next official build replaces it and a local build never collides with a published version. These stay plain `N`: CI (`GITHUB_ACTIONS=true`), `github-ci/batch-publish.py` computing what a commit's version must be (`WALNUT_OFFICIAL_VERSION=1`), licensed packages (always built here and published by `make publish`) and `BUILD=xcc` packages (built here and handed to CI by `tools/prebuilt-upload.sh`, whose sha256 pin CI compares with the version it computes itself). A dirty tree stays `N+1~dev<stamp>`, in CI too. So `make deploy` won't replace an installed official `N` with the same commit's `N~local`; uncommitted changes (`~dev`) still install. A consequence: any commit to `tools/deb-*.sh` or `build-containers/Dockerfile.deb` shifts the N of every package. Every commit on main adds one to the count (main's history is linear), so a later commit never gives a smaller N; `tools/test_version_floor.py` checks that no package's computed N is below the one in `tools/version-floor.txt` (the numbers published so far; the network is not needed; `--update` raises the table after a publish).
 
 A licensed package's sources are not in main's history but in walnut-private (the maintainer's second git directory over the same work tree, `tools/private_repo.py`), so its N is the sum of two counts: walnut-private's commit count up to the last commit that touched that package (not its newest commit, or every session import would bump every licensed version), plus main's commit count up to the last change to the shared packaging tools. The date and hash come from the newer of those two commits. walnut-private keeps its empty commits, so its count only grows, and the sum never falls below the +ps3.1484 already published. A dirty tree counts walnut-private's uncommitted changes too (`N+1~dev`, which `make publish` refuses). Before the switch, with no walnut-private, a licensed package is counted from main like any other. A free package never looks at walnut-private, so its N is the same on every clone and in CI.
 
@@ -118,6 +118,8 @@ The old LAN repository on tibi-server (`http://198.51.100.10:8070`: suites `ps3`
 - Symbols go to `<suite>-debug` in the same upload, so both switch together. A console gets them with one more line, e.g. `deb https://walnut.nanobyte.dev/apt testing-debug main`.
 - Each suite has its own pool (`pool/<suite>/main/...`): testing and stable are separate builds of one version.
 - Each upload names the InRelease it was built on; walnut-watch refuses a stale one and `github-ci/publish.sh` makes it again on the new state (after a random pause, up to 8 times; each verdict is awaited up to 30 minutes). With one testing publisher that is rare. It deletes pool files no index names any more, 14 days after they were first seen unnamed (never in `licensed`).
+- **Forks run nothing that holds a secret.** Every job with a secret, an environment or a write permission has `github.repository == 'nanobyte-dev/walnut-linux'` as a top-level `&&` term of its `if` (`gen-workflows.py --check` refuses one without it), so a fork's pushes build and publish nothing. Pull requests from forks run `walnut-tests.yml` (the suites, plus the commit checks over `HEAD^1..HEAD` of GitHub's merge commit, in contributor mode), `validate-submission.yml` and the submission guard; none of them holds a secret, and every outside contributor's run waits for a maintainer's "Approve and run".
+- **The submission guard has the licensed names written in.** After adding a `[[licensed]]` or `[data_setup]` name, run `python3 github-ci/gen-workflows.py` (`--check` notices a missed run). The guard refuses everything `tools/private_paths.py` calls private by where it is, in any case.
 - **When to publish to stable.** Only after the package is proven on the PS3, with the user's OK. Never a `~dev` version (CI builds from commits only).
 - **One supported release.** stable carries the current Walnut release only (`VERSION`). When a new release ships, the old one's packages stay as they were, nothing more is published for it, and new builds are for the new release. A console moves on with `sudo apt full-upgrade`; `apt update` says so once a newer release is in the index (ps3-system's `Walnut-Release` field against `/etc/os-release`). Older releases get no fixes: there is nobody to backport them.
 
@@ -140,21 +142,32 @@ Setting a clone up from the two repositories (done this way and checked on 2026-
 
 1. `git clone git@github.com:nanobyte-dev/walnut-linux.git` and `make hooks` in it.
 2. Append the private paths to main's `.git/info/exclude` (not `.gitignore`, which walnut-private reads too):
-   `gamedb/**/raw/`, `gamedb/*/*/licensed/`, `packages/licensed/`, `tools/*.local.txt`, `/private/`.
+   `gamedb/**/raw/`, `gamedb/*/*/licensed/`, `packages/licensed/`, `tools/*.local.txt`, `/private/`. `make hooks`
+   (step 5) appends any that are missing; the list is `MAIN_EXCLUDE` in `tools/private_repo.py`.
 3. `git clone --bare git@github.com:nanobyte-dev/walnut-linux-private.git .git/walnut-private`, then
    `git --git-dir=.git/walnut-private config core.bare false`.
 4. walnut-private's `info/exclude` whitelists its paths: `*`, then `!gamedb/`, `!gamedb/**/`,
    `!gamedb/**/raw/**`, `!gamedb/*/*/licensed/**`, `!packages/`, `!packages/licensed/`,
    `!packages/licensed/**`, `!tools/`, `!tools/*.local.txt`, `!private/`, `!private/**`, one per line (every
    directory on the way down needs its own `!dir/`). Its `info/attributes` is `* -filter -diff -merge -text`:
-   plain files, never LFS.
+   plain files, never LFS. `make hooks` writes both when they have no rules (`PRIVATE_EXCLUDE`,
+   `PRIVATE_ATTRIBUTES` in `tools/private_repo.py`); a file with other rules is reported with the lines it
+   should have, never rewritten.
 5. `tools/private-git checkout -f main -- .`, `tools/private-git reset -q`, and `make hooks` again (it installs
-   walnut-private's own pre-push guard, which pushes only to the private repositories).
+   walnut-private's own pre-push guard, which pushes only to the private repositories, and completes steps 2
+   and 4).
 6. Check: `tools/private_repo.py mode` says `maintainer`, and `git status` and `tools/private-git status` are
-   both clean.
+   both clean. `make test`'s commit-hooks suite (`tools/hooks/install.sh --check`) checks the three files.
 
-`git clean -x` or `git stash -a` deletes walnut-private's files, since main ignores them. New `tools/*.local.txt`
-lists are ignored by main's `.gitignore` too: add them with `tools/private-git add -f`.
+`git clean -x` or `git stash -a` deletes walnut-private's files, since main ignores them (tools/hooks/agent-guard.py
+refuses both). New `tools/*.local.txt` lists are ignored by main's `.gitignore` too: add them with
+`tools/private-git add -f`; `make hooks` names any list walnut-private doesn't track.
+
+A clone with neither walnut-private nor `tools/public-replace.local.txt` (a contributor's, CI's) commits without
+the private-text scan, with a notice; secrets, private paths, the NOR dump and game data are still checked, and
+the maintainer's pre-push guard scans private text before anything reaches main. The maintainer's clone and its
+linked worktrees (walnut-private in the common git dir) refuse every commit without the list; no environment
+variable changes that.
 
 ### Licensed packages and the licensed suite
 

@@ -4,7 +4,8 @@
 # workflow finishes, and every 10 minutes. One run at a time (a running publish is never cancelled);
 # GitHub keeps one more waiting and cancels any older waiting one, which loses nothing: each run
 # takes everything ready when it starts, and the waiting run starts after the running one.
-#   check    what testing lacks (no secrets, no environment); "todo N"
+#   check    what testing lacks (no secrets, no environment); "todo N". check and publish run in our repository
+#            only (a fork runs nothing here; verify needs check)
 #   verify   only when N > 0: downloads those artifacts and checks them against github-ci/packages.toml
 #            (no secrets, read-only token); its manifest lists what passed, with the files' hashes
 #   publish  signs and uploads what verify passed (github-ci/publish.sh, the CI key, environment
@@ -94,6 +95,7 @@ permissions:
 
 jobs:
   check:
+    if: github.repository == 'nanobyte-dev/walnut-linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -142,7 +144,7 @@ jobs:
   publish:
     # signs only what verify passed, with the same bytes (the manifest's hashes), after checking them again
     needs: [check, verify]
-    if: needs.check.outputs.todo != '0'
+    if: github.repository == 'nanobyte-dev/walnut-linux' && needs.check.outputs.todo != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     environment: walnut-testing

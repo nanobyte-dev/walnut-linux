@@ -248,7 +248,8 @@ class DebVersion(Tree):
             write(self.root, f, "x\n")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "base")
-        version = lambda: self.run_tool("tools/deb-version.sh", "p").stdout.split("\n")[0]
+        # the official number (a clean build outside CI says N~local: tools/test_release_infra.py)
+        version = lambda: self.run_tool("tools/deb-version.sh", "p", env={"WALNUT_OFFICIAL_VERSION": "1"}).stdout.split("\n")[0]
         self.assertEqual(version(), "1")
         for f, bumps in (("lib/sub/deep.py", False), ("lib/top.py", True), ("docs/a/b/x.md", True), ("docs/x.txt", False)):
             write(self.root, f, "y\n")

@@ -5,8 +5,12 @@
     replaces; $WALNUT_PUBLIC_REPLACE adds its list to it, as tools/public-export.sh reads it) plus, when it exists, the
     untracked tools/commit-private.local.txt; both in git filter-repo's --replace-text syntax (one per
     line: literal text, literal:TEXT, regex:RE or glob:G, each optionally followed by ==>REPLACEMENT).
-    The replace list is required, with at least one pattern: without it nothing can be checked, so every
-    commit is refused. Binary files are scanned as bytes (up to 64 MB each).
+    The replace list is required in the maintainer's clone (walnut-private in the common git dir: the main
+    clone and its linked worktrees), with at least one pattern: without it nothing can be checked, so every
+    commit is refused. A clone with neither the list nor walnut-private is a contributor's (or CI's): the
+    private-text part is skipped with a notice, since the maintainer's pre-push guard checks private text
+    before anything reaches main. No environment variable changes which kind of clone it is. A list that
+    exists is always used. Binary files are scanned as bytes (up to 64 MB each).
     A finding names the list and its line, never the text it matched;
   - a match of tools/commit-warn.local.txt (untracked, same syntax; the developer's LAN addresses, MAC and disk
     serial): a warning for now, moved to commit-private.local.txt to make it an error;
@@ -39,6 +43,7 @@ FINGERPRINT = "tools/nor-fingerprint.local.txt"
 DATA_ALLOW = "tools/game-data-allow.txt"
 MIN_CONTENT = 64 << 10     # smaller files can't hold a dump, or an archive of one
 LOCAL = "tools/commit-private.local.txt"
+GITDIR_NAME = "walnut-private"     # tools/private_repo.py's: the maintainer's private repository, in the common git dir
 WARN_LIST = "tools/commit-warn.local.txt"   # untracked, same syntax: the LAN identifiers (addresses, MAC, serial); a match warns
 SCISSORS = "# ------------------------ >8 ------------------------"
 # tools/licensed.py beside this check's own tools/ (the pinned copy when the hook runs it), never the checkout's
@@ -152,9 +157,35 @@ def replace_lists(ctx):
     return out
 
 
+def walnut_private_here(ctx):
+    """True when walnut-private's git dir is in this clone's common git dir (the maintainer's clone, or a linked
+    worktree of it), and when that can't be told (fail closed). Read from the disk only: the git variables are
+    cleared (git resolves the repository from ctx.root) and no WALNUT_* variable counts, so nothing in the
+    environment can turn the maintainer's clone into a contributor's (tools/private_repo.py's is_maintainer()
+    honours WALNUT_CONTRIBUTOR_MODE and says no in a linked worktree: not usable here)"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        r = subprocess.run(["git", "-C", str(ctx.root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=30, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    common = r.stdout.strip()
+    if r.returncode or not common or not os.path.isabs(common):
+        return True
+    # any walnut-private entry counts, a broken one (no HEAD) too: only its absence makes a contributor clone
+    return os.path.lexists(os.path.join(common, GITDIR_NAME))
+
+
 def patterns(ctx):
+    """the private patterns (in a contributor clone, which has no list: only tools/commit-private.local.txt's, if
+    any; the secrets are looked for anyway), or None when the maintainer's clone can't be checked (an error says so)"""
     lists = replace_lists(ctx)
     if not lists:
+        if not walnut_private_here(ctx):
+            ctx.notice(None, "no %s and no walnut-private: a contributor clone, so private text isn't checked here "
+                       "(the maintainer's pre-push guard checks it before anything reaches main)" % REPLACE)
+            local = private_list(ctx, LOCAL)
+            return load_patterns(local, LOCAL) if local else []
         ctx.error(None, "no %s (the private replace list, untracked): nothing can be checked for private text, so "
                   "nothing is committed. Copy it from your private notes (tools/public-export.sh reads it too)" % REPLACE)
         return None

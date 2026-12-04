@@ -12,6 +12,7 @@ rule that counts differently is what it catches.
   test_version_floor.py            the test (python3 -I tools/test_version_floor.py)
   test_version_floor.py --update   raise the table to the current numbers (never lowers an entry, adds new packages)
 """
+import os
 import re
 import subprocess
 import sys
@@ -38,7 +39,9 @@ def package_dirs():
 
 
 def computed(pkg):
-    p = subprocess.run([str(ROOT / "tools" / "deb-version.sh"), pkg], cwd=ROOT, capture_output=True, text=True)
+    # the official number (a clean build outside CI would say N~local): what the floor table records
+    env = dict(os.environ, WALNUT_OFFICIAL_VERSION="1")
+    p = subprocess.run([str(ROOT / "tools" / "deb-version.sh"), pkg], cwd=ROOT, capture_output=True, text=True, env=env)
     if p.returncode:
         raise RuntimeError("deb-version.sh %s: %s" % (pkg, p.stderr.strip()))
     m = re.match(r"(\d+)", p.stdout.split("\n", 1)[0])

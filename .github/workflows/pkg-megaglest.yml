@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   package:
+    if: github.repository == 'nanobyte-dev/walnut-linux'  # not in a fork: it has none of the secrets, and its pushes build nothing
     uses: ./.github/workflows/walnut-package.yml
     with:
       package: megaglest

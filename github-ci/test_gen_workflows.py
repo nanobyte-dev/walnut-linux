@@ -103,7 +103,7 @@ class Lint(unittest.TestCase):
 		"""V1/L10: each workflow's jobs use the deploy key only in the environment meant for it"""
 		def wf(env):
 			e = f"    environment: {env}\n" if env else ""
-			return f"on:\n  push:\njobs:\n  t:\n    runs-on: x\n{e}    steps:\n      - run: echo\n        env:\n          K: ${{{{ secrets.WALNUT_DEPLOY_KEY }}}}\n"
+			return f"on:\n  push:\njobs:\n  t:\n    if: {gw.GUARD}\n    runs-on: x\n{e}    steps:\n      - run: echo\n        env:\n          K: ${{{{ secrets.WALNUT_DEPLOY_KEY }}}}\n"
 		self.assertEqual(self.lint({"walnut-publish.yml": wf("walnut-testing")}, yaml=True), [])
 		self.assertTrue(self.lint({"walnut-publish.yml": wf("walnut-stable")}, yaml=True))	# the stable key in the testing workflow
 		self.assertTrue(self.lint({"walnut-publish.yml": wf(None)}, yaml=True))				# no environment: a repository secret
@@ -126,7 +126,51 @@ class Lint(unittest.TestCase):
 		            "on:\n  pull_request:\njobs:\n  t:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n"):
 			self.assertTrue(self.lint({"a.yml": bad}, yaml=True), bad)
 		# the same things are fine on a push workflow (they are other rules' business)
-		self.assertEqual(self.lint({"a.yml": "on:\n  push:\njobs:\n  t:\n    runs-on: x\n    environment: walnut-testing\n    steps:\n      - run: echo\n        env:\n          K: ${{ secrets.K }}\n"}, yaml=True), [])
+		self.assertEqual(self.lint({"a.yml": f"on:\n  push:\njobs:\n  t:\n    if: {gw.GUARD}\n    runs-on: x\n    environment: walnut-testing\n    steps:\n      - run: echo\n        env:\n          K: ${{{{ secrets.K }}}}\n"}, yaml=True), [])
+
+	def test_fork_guard(self):
+		"""A job with a secret, an environment or a write permission runs only in our repository: GUARD as a top-level
+		`&&` term of its own `if`, which no `||` can get around."""
+		G = gw.GUARD
+		def wf(cond, body="    steps:\n      - run: echo\n        env:\n          K: ${{ secrets.K }}\n"):
+			c = f'    if: "{cond}"\n' if cond is not None else ""	# quoted: a leading ! is a YAML tag
+			return "on:\n  push:\njobs:\n  j:\n" + c + "    runs-on: x\n" + body
+		errs = lambda cond, **kw: [e for e in self.lint({"a.yml": wf(cond, **kw)}, yaml=True) if "fork" in e]
+		for ok in (G, f"{G} && inputs.x == 'y'", f"always() && {G}", f"${{{{ {G} && always() }}}}",
+		           f"{G} && (a || b)", f"{G} && contains('a || b', x)", f"{G} && x == 'it''s || not'"):
+			self.assertEqual(errs(ok), [], ok)
+		for bad in (None, "always()", f"always() || {G}", f"{G} || always()", f"{G} && a || b", f"a || {G} && b",
+		            f"({G} && a) || b", f"!({G})", f"({G})", f"{G.replace('==', '!=')}", f"{G}x && a",
+		            f"{G.replace('walnut-linux', 'walnut-linux-fork')}", f"github.repository_owner == 'nanobyte-dev'",
+		            f"{G} && contains('a', x", f"{G} && 'a || b", f"${{{{ {G} }}}} || ${{{{ b }}}}"):
+			self.assertEqual(len(errs(bad)), 1, bad)
+		# what makes a job need it: a secret in any form, passing secrets on, an environment, a write permission
+		for body in ("    environment: walnut-testing\n    steps:\n      - run: echo\n",
+		             "    permissions:\n      contents: write\n    steps:\n      - run: echo\n",
+		             "    permissions: write-all\n    steps:\n      - run: echo\n",
+		             "    steps:\n      - run: echo ${{ toJSON(secrets) }}\n"):
+			self.assertEqual(len(errs(None, body=body)), 1, body)
+			self.assertEqual(errs(G, body=body), [], body)
+		self.assertEqual(len([e for e in self.lint({"pkg-x.yml": "on:\n  push:\njobs:\n  package:\n    uses: ./.github/workflows/walnut-package.yml\n    secrets: inherit\n"}, yaml=True) if "fork" in e]), 1)
+		self.assertEqual(errs(None, body="    permissions:\n      contents: read\n    steps:\n      - run: echo ${{ github.token }}\n"), [])
+		# a write permission of the workflow reaches every job that sets none of its own
+		top = "on:\n  push:\npermissions:\n  contents: write\njobs:\n  j:\n    runs-on: x\n    steps:\n      - run: echo\n"
+		self.assertEqual(len([e for e in self.lint({"a.yml": top}, yaml=True) if "fork" in e]), 1)
+		self.assertEqual([e for e in self.lint({"a.yml": top.replace("    runs-on", "    permissions:\n      contents: read\n    runs-on")}, yaml=True) if "fork" in e], [])
+		# the real workflows: every job that holds something is guarded, the pull request workflows hold nothing
+		import yaml
+		guarded = {}
+		for f in sorted(glob.glob(f"{HERE}/../.github/workflows/*.yml")):
+			name, doc = os.path.basename(f), yaml.safe_load(open(f))
+			self.assertEqual(gw.fork_rules(name, doc), [], name)
+			guarded[name] = sorted(j for j, job in doc["jobs"].items() if G in (gw.and_terms(job.get("if", "")) or []))
+		self.assertEqual(guarded["walnut-publish.yml"], ["check", "publish"])
+		self.assertEqual(guarded["walnut-package.yml"], ["build", "publish", "stable-gate"])
+		self.assertEqual(guarded["walnut-site.yml"], ["publish", "site-gate"])
+		self.assertEqual(guarded["release-image.yml"], ["cache-restore", "cache-save", "publish", "stable-gate"])
+		self.assertEqual(guarded["pkg-mesa.yml"], ["package"])
+		for name in ("walnut-tests.yml", "validate-submission.yml", "walnut-submission-guard.yml"):
+			self.assertEqual(guarded[name], [], name)	# fork pull requests run them, with nothing to hold
 
 	def test_the_tests_workflow_exists_and_is_secret_free(self):
 		import yaml
@@ -136,18 +180,30 @@ class Lint(unittest.TestCase):
 		run = "\n".join(st.get("run", "") for st in doc["jobs"]["tests"]["steps"])
 		self.assertIn("tools/run-tests.sh --ci", run)
 		self.assertIn("commit_tests/run.py --all --only shell", run)
+		# the commit checks over the pull request's merge commit against its base, or the pushed range; their failure fails the job
+		self.assertIn('run.py --range "$range"', run)
+		self.assertIn('range="HEAD^1..HEAD"', run)
+		self.assertIn('range="$BEFORE..HEAD"', run)
+		steps = doc["jobs"]["tests"]["steps"]
+		commits = [st for st in steps if st.get("id") == "commits"][0]
+		self.assertEqual(commits["env"]["BEFORE"], "${{ github.event.before }}")
+		self.assertIn("steps.commits.outcome == 'failure'", steps[-1]["if"])
+		self.assertEqual(steps[-1]["run"], "exit 1")
+		self.assertNotIn("fetch-depth: 1", open(f"{HERE}/../.github/workflows/walnut-tests.yml").read())
+		self.assertEqual([st for st in steps if "actions/checkout" in str(st.get("uses"))][0]["with"]["fetch-depth"], 0)
 
 	def test_secrets_stay_out_of_package_code(self):
 		def wf(jobs, top=""):
 			return f"{top}on:\n  push:\njobs:\n{jobs}"
-		ok = wf("  build:\n    runs-on: x\n    steps:\n      - run: make all\n        env:\n          WALNUT_CCACHE_AUTH: ${{ secrets.WALNUT_CCACHE_AUTH }}\n"
+		G = f"    if: {gw.GUARD}\n"	# the fork guard (fork_rules, tested in test_fork_guard)
+		ok = wf("  build:\n" + G + "    runs-on: x\n    steps:\n      - run: make all\n        env:\n          WALNUT_CCACHE_AUTH: ${{ secrets.WALNUT_CCACHE_AUTH }}\n"
 		        "      - run: cache-mac.sh verify a b\n        env:\n          SALT: ${{ secrets.WALNUT_CACHE_SALT }}\n")
 		self.assertEqual(self.lint({"a.yml": ok}, yaml=True), [])
 		# a step that runs package code names a secret other than the ccache login
 		bad = ok.replace("WALNUT_CCACHE_AUTH: ${{ secrets.WALNUT_CCACHE_AUTH }}", "SALT: ${{ secrets.WALNUT_CACHE_SALT }}")
 		self.assertIn("runs package code references", "\n".join(self.lint({"a.yml": bad}, yaml=True)))
 		# the external build, the release image's build and layer: no secret reference at all
-		ext = wf("  build-external:\n    runs-on: x\n    steps:\n      - run: echo hi\n        env:\n          X: ${{ secrets.WALNUT_DEPLOY_KEY }}\n")
+		ext = wf("  build-external:\n" + G + "    runs-on: x\n    steps:\n      - run: echo hi\n        env:\n          X: ${{ secrets.WALNUT_DEPLOY_KEY }}\n")
 		self.assertIn("references a secret", "\n".join(self.lint({"walnut-package.yml": ext}, yaml=True)))
 		self.assertEqual(self.lint({"other.yml": ext}, yaml=True), [])	# the rule names these jobs
 		for job in ("build", "layer"):
@@ -162,7 +218,7 @@ class Lint(unittest.TestCase):
 			t = wf(f"  j:\n    runs-on: x\n    steps:\n      - run: make all\n        env:\n          X: ${{{{ {form} }}}}\n")
 			self.assertIn("runs package code references ['<dynamic>']", "\n".join(self.lint({"a.yml": t}, yaml=True)), form)
 		# a job that passes secrets on: only the callers of walnut-package.yml
-		call = "  j:\n    uses: ./.github/workflows/walnut-package.yml\n    secrets: inherit\n"
+		call = "  j:\n" + G + "    uses: ./.github/workflows/walnut-package.yml\n    secrets: inherit\n"
 		self.assertEqual(self.lint({"pkg-x.yml": wf(call)}, yaml=True), [])
 		for sec in ("secrets: inherit", "secrets:\n      X: ${{ secrets.Y }}"):
 			other = f"  j:\n    uses: ./.github/workflows/other.yml\n    {sec}\n"
@@ -175,14 +231,15 @@ class Lint(unittest.TestCase):
 
 	def test_stable_needs_the_gate(self):
 		A = gw.ALLOWED
-		gate = ("  stable-gate:\n    needs: publish-check\n    if: always() && needs.publish-check.result == 'success' && inputs.target == 'stable' && !" + A
+		G = gw.GUARD + " && "
+		gate = ("  stable-gate:\n    needs: publish-check\n    if: " + G + "always() && needs.publish-check.result == 'success' && inputs.target == 'stable' && !" + A
 		        + "\n    runs-on: x\n    environment: walnut-stable-review\n    steps:\n      - run: echo ok\n")
 		check = "  publish-check:\n    runs-on: x\n    steps:\n      - run: echo ok\n"
 		outcome = ("  stable-outcome:\n    needs: [publish-check, stable-gate, publish]\n    if: always() && needs.publish.result != 'success'\n"
 		           "    runs-on: x\n    steps:\n      - run: |\n          echo no\n          exit 1\n")
 		recheck = ("      - env:\n          GATE: ${{ needs.stable-gate.result }}\n          PUBLISHERS: ${{ vars.WALNUT_STABLE_PUBLISHERS }}\n"
 		           "          ACTOR: ${{ github.triggering_actor }}\n        run: |\n" + gw.RECHECK_RUN)
-		pub = ("  publish:\n    needs: [publish-check, stable-gate]\n    if: always() && (needs.stable-gate.result == 'success' || "
+		pub = ("  publish:\n    needs: [publish-check, stable-gate]\n    if: " + G + "always() && (needs.stable-gate.result == 'success' || "
 		       "(needs.stable-gate.result == 'skipped' && " + A + "))\n    runs-on: x\n    environment: walnut-stable\n    steps:\n"
 		       + recheck + "      - run: test $GITHUB_REF = refs/heads/main && echo publish\n")
 		wf = lambda *jobs: "on:\n  push:\njobs:\n" + check + "".join(jobs)
@@ -218,11 +275,12 @@ class Lint(unittest.TestCase):
 		"""The site's key (walnut-site, no reviewer) only through site-gate (walnut-site-review) or the allowlist."""
 		import textwrap
 		A = gw.ALLOWED
-		gate = ("  site-gate:\n    if: ${{ !" + A + " }}\n    runs-on: x\n    environment: walnut-site-review\n"
+		G = gw.GUARD + " && "
+		gate = ("  site-gate:\n    if: ${{ " + G + "!" + A + " }}\n    runs-on: x\n    environment: walnut-site-review\n"
 		        "    steps:\n      - run: echo ok\n")
 		recheck = ("      - env:\n          GATE: ${{ needs.site-gate.result }}\n          PUBLISHERS: ${{ vars.WALNUT_STABLE_PUBLISHERS }}\n"
 		           "          ACTOR: ${{ github.triggering_actor }}\n        run: |\n" + textwrap.indent(textwrap.dedent(gw.RECHECK_RUN), " " * 10))
-		pub = ("  publish:\n    needs: site-gate\n    if: ${{ always() && (needs.site-gate.result == 'success' || "
+		pub = ("  publish:\n    needs: site-gate\n    if: ${{ " + G + "always() && (needs.site-gate.result == 'success' || "
 		       "needs.site-gate.result == 'skipped' && " + A + ") }}\n    runs-on: x\n    environment:\n      name: walnut-site\n"
 		       "      url: https://x\n    steps:\n" + recheck + "      - run: echo publish\n")
 		wf = lambda *jobs: "on:\n  push:\njobs:\n" + "".join(jobs)
@@ -287,7 +345,7 @@ class Lint(unittest.TestCase):
 		import yaml
 		for src in (t, open(f"{HERE}/../.github/workflows/release-image.yml").read()):
 			jobs = yaml.safe_load(src)["jobs"]
-			self.assertTrue(jobs["stable-gate"]["if"].startswith("always() && needs."))
+			self.assertTrue(jobs["stable-gate"]["if"].startswith(gw.GUARD + " && always() && needs."))
 			self.assertEqual(jobs["stable-outcome"]["steps"][0]["run"].splitlines()[-1].strip(), "exit 1")
 		self.assertIn("environment: walnut-stable-review", t)
 		self.assertIn("!" + gw.ALLOWED, t)

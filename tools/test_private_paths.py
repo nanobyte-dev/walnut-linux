@@ -70,6 +70,35 @@ class Rules(unittest.TestCase):
             self.assertEqual(before - after, {p for p in before if pp.dropped(p, NAMES)})
             self.assertTrue(before - after)
 
+    def test_setup_lists_agree_with_the_drops(self):
+        """tools/private_repo.py's MAIN_EXCLUDE and PRIVATE_EXCLUDE (what make hooks writes) on the sample paths,
+        through git's own ignore rules: what main's exclude hides is dropped (never public), walnut-private's
+        whitelist takes exactly that, and every fixed drop rule hides something"""
+        pr = load("private_repo", HERE / "private_repo.py")
+        sample = SAMPLE + ["packages/licensed/p/debian/control", "tools/x.local.txt", "gamedb/engines/e/licensed/p/a"]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", tmp], check=True, env=ENV)
+            files = [p for p in sample if not any(q.startswith(p + "/") for q in sample)]
+            for p in files:
+                (d / p).parent.mkdir(parents=True, exist_ok=True)
+                (d / p).write_text(p + "\n")
+            (d / "main.txt").write_text("\n".join(pr.MAIN_EXCLUDE) + "\n")
+            (d / "private.txt").write_text("\n".join(pr.PRIVATE_EXCLUDE) + "\n")
+
+            def ls(*a):
+                out = subprocess.run(["git", "-C", tmp, "ls-files", "-z", "-o", *a], capture_output=True, text=True,
+                                     check=True, env=ENV).stdout
+                return set(out.split("\0")) & set(files)
+            hidden = ls("-i", "--exclude-from=" + str(d / "main.txt"))
+            taken = ls("--exclude-from=" + str(d / "private.txt"))
+        self.assertTrue(hidden)
+        self.assertEqual({p for p in hidden if not pp.dropped(p, [])}, set())
+        self.assertEqual(taken, hidden)
+        for opt, val in pp.DROP_FIXED:
+            self.assertTrue([p for p in hidden if pp._fr_match(opt, val, p)], "nothing hidden for %s %s" % (opt, val))
+        self.assertEqual(pr.PRIVATE_ATTRIBUTES, ("* -filter -diff -merge -text",))
+
     def test_refusals(self):
         self.assertEqual(pp.refusal("backups/nor.bin"), pp.MSG_PRIVATE_DIR)
         self.assertEqual(pp.refusal("a/b/firmware/x"), pp.MSG_PRIVATE_DIR)

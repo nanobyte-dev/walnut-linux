@@ -9,6 +9,8 @@
 #            the installer (github-ci/build-release.sh); no secrets (the Actions cache's salt is held by the two
 #            small jobs around it, cache-restore and cache-save, which run no package code)
 # A published release never changes: a new build is a new id.
+# The jobs holding a secret or an environment (cache-restore, cache-save, stable-gate, publish) run only in
+# nanobyte-dev/walnut-linux (`github.repository`); in a fork cache-restore is skipped, and every other job with it.
 name: "Walnut release"
 
 on:
@@ -35,6 +37,7 @@ jobs:
     # the only job (with cache-save) that holds the cache salt, and it runs no package code: it computes the
     # key, restores the layer and checks its MAC. The build job below installs our testing packages (some from
     # external sources) and never sees the salt.
+    if: github.repository == 'nanobyte-dev/walnut-linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -160,7 +163,7 @@ jobs:
   cache-save:
     # records the layer's MAC and saves it: the layer is the layer job's, never the build job's
     needs: [cache-restore, layer]
-    if: needs.cache-restore.outputs.have != 'true' && needs.layer.result == 'success'
+    if: github.repository == 'nanobyte-dev/walnut-linux' && needs.cache-restore.outputs.have != 'true' && needs.layer.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -213,7 +216,7 @@ jobs:
     # a stable release by someone not on the allowlist waits here for the reviewers of walnut-stable-review (no secrets)
     needs: build
     # always(): after a skipped ancestor (the layer job on a cache hit) success() is false and the gate would be skipped
-    if: always() && needs.build.result == 'success' && inputs.publish && inputs.channel == 'stable' && !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)
+    if: github.repository == 'nanobyte-dev/walnut-linux' && always() && needs.build.result == 'success' && inputs.publish && inputs.channel == 'stable' && !contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)
     runs-on: ubuntu-24.04
     environment: walnut-stable-review
     steps:
@@ -221,7 +224,7 @@ jobs:
 
   publish:
     needs: [build, stable-gate]
-    if: always() && inputs.publish && needs.build.result == 'success' && (inputs.channel != 'stable' || needs.stable-gate.result == 'success' || (needs.stable-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)))
+    if: github.repository == 'nanobyte-dev/walnut-linux' && always() && inputs.publish && needs.build.result == 'success' && (inputs.channel != 'stable' || needs.stable-gate.result == 'success' || (needs.stable-gate.result == 'skipped' && contains(fromJSON(vars.WALNUT_STABLE_PUBLISHERS || '[]'), github.triggering_actor)))
     runs-on: ubuntu-24.04
     environment: walnut-${{ inputs.channel }}
     permissions:

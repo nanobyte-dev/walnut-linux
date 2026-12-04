@@ -423,7 +423,8 @@ class Ctx:
 					subprocess.run(["git", "-C", GIT_DIR, "worktree", "add", "--detach", "-q", wt, sha],
 					               check=True, capture_output=True)
 					out = subprocess.run([f"{wt}/tools/deb-version.sh", pkg], cwd=wt, check=True, capture_output=True,
-					                     text=True, timeout=300).stdout.split("\n")[0]
+					                     text=True, timeout=300,
+					                     env=dict(os.environ, WALNUT_OFFICIAL_VERSION="1")).stdout.split("\n")[0]
 					pd = subprocess.run([f"{wt}/tools/pkg-dir.sh", pkg], cwd=wt, check=True, capture_output=True,
 					                    text=True).stdout.strip()
 					conf = pkgconf.parse(open(f"{wt}/{pd}/package.conf").read(), env={}, strict=False)

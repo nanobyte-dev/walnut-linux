@@ -15,6 +15,7 @@ bad() { echo "FAIL: $1"; fail=1; }
 plain=$(tools/deb-version.sh linux | head -1)
 var=$(LINUX_VARIANT=lockdep tools/deb-version.sh linux | head -1)
 case $var in *"~dev"*) ok "the variant's version is a test build ($var)" ;; *) bad "variant version $var" ;; esac
+# (a clean build outside CI is "<n>~local", in CI plain: neither is a test build)
 case $plain in *"~dev"*) echo "skip: the plain build is a test build too (dirty tree)" ;; *) [ "$var" != "$plain" ] && ok "...and not the plain build's ($plain)" || bad "same version as the plain build" ;; esac
 other=$(LINUX_VARIANT=lockdep tools/deb-version.sh mesa | head -1)
 [ "$other" = "$(tools/deb-version.sh mesa | head -1)" ] && ok "another package is not affected" || bad "mesa's version changed"

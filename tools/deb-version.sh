@@ -16,6 +16,15 @@
 # package is counted like any free one, from main alone. The sum is at least what the
 # pre-switch counting gives. With the files untracked in main and no walnut-private found it stops (exit 2).
 #
+# A clean build outside CI of a free package: "<N>~local" (docs/PACKAGING.md "Versions"). It sorts just below
+# the official <N>, so the next official build replaces it and a local build never collides with a published
+# version. Official (the plain N): CI (GITHUB_ACTIONS=true), a caller that asks for the official number
+# (WALNUT_OFFICIAL_VERSION=1: github-ci/batch-publish.py computing what a commit's version must be), a
+# licensed package (always built here, published to the licensed suite by apt-repo/licensed-publish.sh) and a
+# BUILD=xcc package (built here, handed to CI by tools/prebuilt-upload.sh, whose sha256 pin CI compares with
+# the version this script computes there, so nothing but the plain N passes). LINUX_VARIANT and a dirty tree
+# are ~dev as before, in CI too.
+#
 # Dirty tree: "<N+1>~dev<stamp>", for make deploy only (no suite takes one). The check looks at the
 # package's paths in main, and in walnut-private when it exists (a licensed package's own files live
 # there), so uncommitted licensed sources are noticed. A free package's number never uses walnut-private,
@@ -90,6 +99,12 @@ if [ ${#priv[@]} -gt 0 ] && [ -z "$dirty" ] &&
 if [ -n "$variant" ] || [ -n "$dirty" ]; then
 	n="$((n + 1))~dev$(date -u +%Y%m%d%H%M%S)"
 	date=$(date -uR)
+else
+	official=
+	[ "${GITHUB_ACTIONS:-}" != true ] && [ "${WALNUT_OFFICIAL_VERSION:-}" != 1 ] || official=1
+	[ -z "$licensed" ] || official=1
+	[ -n "$official" ] || [ "$(python3 -I tools/pkgconf.py get "$PKG" BUILD 2>/dev/null || true)" != xcc ] || official=1
+	[ -n "$official" ] || n="$n~local"
 fi
 echo "$n"
 echo "$date"

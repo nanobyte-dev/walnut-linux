@@ -89,7 +89,8 @@ class Repo(unittest.TestCase):
         self.pg("commit", "-q", "--allow-empty", "-m", msg)
 
     def version(self, pkg, contributor=False):
-        env = dict(self.env, WALNUT_CONTRIBUTOR_MODE="1") if contributor else self.env
+        env = dict(self.env, WALNUT_CONTRIBUTOR_MODE="1") if contributor else dict(self.env)
+        env.setdefault("WALNUT_OFFICIAL_VERSION", "1")    # the plain number; the ~local rule has its own tests
         return run(["tools/deb-version.sh", pkg], self.r, env).stdout.split("\n")[:3]
 
 
@@ -122,7 +123,7 @@ class DebVersion(Repo):
     def test_licensed_without_walnut_private_after_the_switch_stops(self):
         self.switch()
         for env in ({"WALNUT_CONTRIBUTOR_MODE": "1"}, {"WALNUT_PRIVATE_GIT": str(self.tmp / "nowhere")}):
-            p = run(["tools/deb-version.sh", "lic"], self.r, env, check=False)
+            p = run(["tools/deb-version.sh", "lic"], self.r, dict(env, WALNUT_OFFICIAL_VERSION="1"), check=False)
             self.assertEqual(p.returncode, 2, p.stderr)
             self.assertEqual(p.stdout, "")
             self.assertIn("walnut-private was not found", p.stderr)
@@ -151,6 +152,69 @@ class DebVersion(Repo):
         self.put(LIC + "/new-file", "untracked in walnut-private\n")
         self.pg("checkout", "--", LIC + "/data.sh")
         self.assertIn("~dev", self.version("lic")[0])
+
+
+def _vercmp():
+    spec = importlib.util.spec_from_file_location("walnut_repo", ROOT / "apt-repo" / "walnut-repo.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.vercmp    # dpkg --compare-versions, in Python (dpkg is not installed on every host)
+
+
+class LocalSuffix(Repo):
+    """a clean build outside CI of a free package is N~local (below the official N, which replaces it); CI, a
+    licensed package and a BUILD=xcc package (tools/prebuilt-upload.sh) get the plain N; a dirty tree is ~dev"""
+
+    def setUp(self):
+        super().setUp()
+        self.put("packages/g/big/package.conf", "TYPE=native\nBUILD=xcc\n")
+        self.put("packages/g/big/debian/control", "Source: big\nSection: games\n\nPackage: big\n")
+        self.put("packages/g/linux/package.conf", "TYPE=native\n")
+        self.put("packages/g/linux/debian/control", "Source: linux\nSection: kernel\n\nPackage: linux\n")
+        self.commit("big and linux")
+
+    def n(self, pkg, **env):
+        e = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "WALNUT_OFFICIAL_VERSION")}
+        e.update(self.env, **env)
+        return run(["tools/deb-version.sh", pkg], self.r, e).stdout.split("\n")[0]
+
+    def test_clean_local_build_is_tilde_local(self):
+        plain = self.n("free", WALNUT_OFFICIAL_VERSION="1")
+        self.assertRegex(plain, r"^\d+$")
+        self.assertEqual(self.n("free"), plain + "~local")
+        self.assertEqual(self.n("free", GITHUB_ACTIONS="false"), plain + "~local")
+
+    def test_ci_and_the_official_switch_give_the_plain_number(self):
+        plain = self.n("free", WALNUT_OFFICIAL_VERSION="1")
+        self.assertEqual(self.n("free", GITHUB_ACTIONS="true"), plain)
+        self.assertEqual(self.n("free", WALNUT_OFFICIAL_VERSION="0"), plain + "~local")   # only "1" asks for it
+
+    def test_dirty_tree_is_dev_not_local(self):
+        self.put("packages/g/free/debian/control", "Source: free\nSection: games\n\nPackage: free\n# x\n")
+        self.assertRegex(self.n("free"), r"^\d+~dev\d{14}$")
+        self.assertRegex(self.n("free", GITHUB_ACTIONS="true"), r"^\d+~dev\d{14}$")
+
+    def test_licensed_and_prebuilt_packages_are_exempt(self):
+        for pkg in ("lic", "big"):
+            self.assertRegex(self.n(pkg), r"^\d+$", pkg)
+        self.switch()
+        self.assertRegex(self.n("lic"), r"^\d+$")
+
+    def test_variant_stays_dev(self):
+        self.assertRegex(self.n("linux", LINUX_VARIANT="lockdep"), r"^\d+~dev\d{14}$")
+        self.assertRegex(self.n("linux", LINUX_VARIANT="lockdep", GITHUB_ACTIONS="true"), r"^\d+~dev\d{14}$")
+        self.assertRegex(self.n("free", LINUX_VARIANT="lockdep"), r"^\d+~local$")   # only the linux package has a variant
+
+    def test_local_sorts_below_the_official_version_and_above_the_previous_one(self):
+        vercmp = _vercmp()
+        n = int(self.n("free", WALNUT_OFFICIAL_VERSION="1"))
+        local, plain = "1.0+ps3.%d~local" % n, "1.0+ps3.%d" % n
+        self.assertLess(vercmp(local, plain), 0)
+        self.assertGreater(vercmp(local, "1.0+ps3.%d" % (n - 1)), 0)
+        self.assertLess(vercmp("0.%d~local" % n, "0.%d" % n), 0)
+        self.assertLess(vercmp(plain, "1.0+ps3.%d~dev20261201000000" % (n + 1)), 0)   # a dev build is above the release
+        # the number the script prints, in its places
+        self.assertEqual(vercmp("1.0+ps3.%s" % self.n("free"), local), 0)
 
 
 class Modes(Repo):
@@ -240,11 +304,18 @@ class Prepare(Repo):
 
 
 class SubmissionGuard(Repo):
-    def guard_script(self):
+    @classmethod
+    def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("genwf", ROOT / "github-ci" / "gen-workflows.py")
-        gw = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gw)
-        text = gw.SUBMISSION_GUARD
+        cls.gw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.gw)
+        spec = importlib.util.spec_from_file_location("pp", ROOT / "tools" / "private_paths.py")
+        cls.pp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.pp)
+        cls.names = cls.gw.guard_names()    # the real licensed names, as the generator writes them into the guard
+
+    def guard_script(self, names=None):
+        text = self.gw.submission_guard(self.names if names is None else names)
         self.assertIn("pull_request:", text)
         self.assertNotIn("pull_request_target", text.replace("never pull_request_target", ""))
         self.assertNotIn("secrets", text.replace("no secrets", ""))
@@ -252,7 +323,7 @@ class SubmissionGuard(Repo):
         m = re.search(r"run: \|\n((?:          .*\n)+)", text)
         return "\n".join(ln[10:] for ln in m.group(1).splitlines()) + "\n"
 
-    def pr(self, files):
+    def pr(self, files, names=None):
         run(["git", "checkout", "-q", "-B", "pr", "main"], self.r)
         for rel in files:
             self.put(rel, "x\n")
@@ -260,7 +331,7 @@ class SubmissionGuard(Repo):
         run(["git", "commit", "-qm", "pr"], self.r)
         run(["git", "checkout", "-q", "-B", "m", "main"], self.r)
         run(["git", "merge", "-q", "--no-ff", "pr", "-m", "merge"], self.r)
-        p = run(["bash", "-c", self.guard_script()], self.r, {"RUNNER_TEMP": str(self.tmp)}, check=False)
+        p = run(["bash", "-c", self.guard_script(names)], self.r, {"RUNNER_TEMP": str(self.tmp)}, check=False)
         run(["git", "checkout", "-q", "main"], self.r)
         return p
 
@@ -272,18 +343,40 @@ class SubmissionGuard(Repo):
         self.assertEqual(self.pr(["gamedb/games/gm/rating/sessions/t/raw/x"]).returncode, 1)
         self.assertEqual(self.pr(["gamedb/raw/x"]).returncode, 1)
         for rel in ("tools/public-replace.local.txt", "private/audit.md", "gamedb/games/gm/licensed/lic/x",
-                    "packages/licensed/p/x"):
+                    "packages/licensed/p/x", "packages/games/%s/debian/control" % self.names[0]):
             self.assertEqual(self.pr([rel]).returncode, 1, rel)
 
     def test_guard_agrees_with_private_paths(self):
-        spec = importlib.util.spec_from_file_location("pp", ROOT / "tools" / "private_paths.py")
-        pp = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(pp)
-        for rel in ("tools/x.local.txt", "a/b.local.txt", "packages/licensed/p/f", "gamedb/games/g/licensed/p/f",
-                    "gamedb/engines/e/licensed/p/f", "gamedb/games/g/rating/sessions/s/raw/f", "gamedb/raw/f", "private/a",
-                    "docs/ok.md", "gamedb/games/g/rating/notes.md", "tools/ok.py"):
-            hit = pp.dropped(rel, []) is not None
-            self.assertEqual(hit, self.pr([rel]).returncode == 1, rel)
+        """the guard refuses exactly what tools/private_paths.py calls private by where it is, with the real names"""
+        self.assertTrue(self.names)
+        rels = ["tools/x.local.txt", "a/b.local.txt", "a/B.LOCAL.TXT", "packages/licensed/p/f", "gamedb/games/g/licensed/p/f",
+                "gamedb/engines/e/licensed/p/f", "gamedb/games/g/x/licensed/f", "gamedb/games/g/rating/sessions/s/raw/f",
+                "gamedb/raw/f", "private/a", "Private/a", "docs/private/a", "docs/ok.md", "gamedb/games/g/rating/notes.md",
+                "tools/ok.py", "packages/licensedx/f"]
+        for n in (self.names[0], self.names[-1]):
+            rels += ["packages/games/%s/debian/control" % n, "packages/patched/x/%s/f" % n, "packages/a/b/c/%s/d/f" % n,
+                     "packages/games/%s/debian/control" % n.upper(),
+                     # near misses: right under packages/, a longer name either way, a file of that name, outside packages/
+                     "packages/%s/f" % n, "packages/games/%sx/f" % n, "packages/games/x%s/f" % n, "packages/games/%s" % n,
+                     "docs/%s/f" % n, "gamedb/games/%s/notes.md" % n]
+        for rel in rels:
+            want = (self.pp.reason(rel, self.names) or "").startswith("private by where it is")
+            self.assertEqual(want, self.pr([rel]).returncode == 1, rel)
+
+    def test_every_licensed_name_is_in_the_guard(self):
+        # the generator reads the declared names (every clone has them); the maintainer's licensed directories add none
+        spec = importlib.util.spec_from_file_location("lic", ROOT / "tools" / "licensed.py")
+        lic = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lic)
+        self.assertEqual(set(self.names), lic.names(ROOT))
+        text = (ROOT / ".github/workflows/walnut-submission-guard.yml").read_text()
+        for n in self.names:
+            self.assertIn("^packages/.+/%s/\n" % n.replace(".", "\\.").replace("+", "\\+"), text, n)
+
+    def test_names_are_literal(self):
+        # . and + are the only ERE metacharacters a package name can have
+        self.assertEqual(self.pr(["packages/g/a.b+c/f"], ["a.b+c"]).returncode, 1)
+        self.assertEqual(self.pr(["packages/g/axbbc/f"], ["a.b+c"]).returncode, 0)
 
     def test_guard_fails_closed_when_git_diff_fails(self):
         # a one-commit history has no HEAD^1: the listing fails, and the check must fail with it
