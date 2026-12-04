@@ -3,8 +3,8 @@
 # tree: build/debs/<pkg>/ and its source package in build/src/<pkg>/) to CI, which publishes it like
 # any other build (docs/PACKAGING.md "Built on the dev PC"): the files go to a release of the public
 # GitHub repository (WALNUT_GITHUB_REPO, default nanobyte-dev/walnut-linux) tagged
-# prebuilt-<pkg>-<version>, and github-ci/prebuilt/<pkg>.sha256 pins them. Commit that file, push
-# (git push origin main; make public-push): the package's workflow fetches and checks them and the
+# prebuilt-<pkg>-<version>, and github-ci/prebuilt/<pkg>.sha256 pins them. Commit that file and git push:
+# the package's workflow fetches and checks them and the
 # testing publisher takes them; "Run workflow" with stable publishes the same files to stable.
 # Refused: a ~dev build, a build whose version isn't this commit's, licensed content, a release
 # that exists already (published files never change: a new build needs a new version).

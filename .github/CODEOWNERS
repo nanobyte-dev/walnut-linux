@@ -1,0 +1,4 @@
+# A pull request that changes CI (the workflows, among them the required check "submission: import, don't
+# merge", and the generator that writes them) needs the maintainer's review (the ruleset requires code owners).
+/.github/ @chibicitiberiu
+/github-ci/ @chibicitiberiu

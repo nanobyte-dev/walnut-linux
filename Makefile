@@ -494,18 +494,11 @@ walnut-site:
 walnut-server-test:
 	python3 servers/walnut.nanobyte.dev/test_walnut_watch.py
 
-# The public GitHub copy (docs/release/ALPHA.md M8): re-export (trailers removed, the strip and
-# replace lists applied, the history scan) and push; deterministic, so the public main fast-forwards
-# The export clone has the Git LFS pointers only (Walnut Games' screenshots): the objects are copied
-# from this repository's LFS store and pushed with the branch (filter-repo leaves pointer files alone).
+# Retired at the switch to GitHub (2026-12-04): main is GitHub's walnut-linux and is pushed directly
+# (git push; the pre-push guard scans every commit). The private files are walnut-private's
+# (tools/private-git push). tools/public-export.sh stays for the archive's history only.
 public-push:
-	tools/public-export.sh
-	git -C $${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public} remote add origin git@github.com:nanobyte-dev/walnut-linux.git
-	git lfs fetch --all origin >/dev/null 2>&1 || true
-	[ ! -d .git/lfs/objects ] || { mkdir -p $${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public}/.git/lfs && \
-		rsync -a .git/lfs/objects $${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public}/.git/lfs/ && \
-		git -C $${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public} lfs push --all origin; }
-	git -C $${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public} push origin main
+	@echo "!! make public-push is retired: GitHub is the main repository now. Push with git push (the pre-push guard checks it); walnut-private with tools/private-git push" >&2; exit 2
 
 # --- Repository and workspace ------------------------------------------------------------
 # Publish licensed packages built here to walnut.nanobyte.dev's password-protected licensed suite

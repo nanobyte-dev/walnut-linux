@@ -35,13 +35,19 @@ The docs are indexed in docs/README.md. The plan is in docs/PLAN.md, the PS3 tes
 - Agents only add commits: no amend, rebase or reset of main, pushed or not. Commit by explicit pathspec
   (`git commit -m ... -- path ...`), never `git add -A`, and check `git show --stat HEAD`.
 - `make commit-tests` runs as the pre-commit hook (once installed).
+- Two repositories over one work tree (since 2026-12-04): main is GitHub's nanobyte-dev/walnut-linux
+  (public: a push is published at once); walnut-private (`.git/walnut-private`, `tools/private-git`, pushed to
+  the private nanobyte-dev/walnut-linux-private) holds gamedb's raw/ and licensed/ files, the `*.local.txt`
+  lists and private/ (reviews and audits). `make hooks` after cloning; the pre-push guard scans every commit
+  and is never bypassed. Only the lead pushes, after checking `git log origin/main..HEAD` holds only reviewed
+  commits. The old repository on git.tibich.com is the read-only archive (old commit IDs: tools/old-commit.sh).
 
 ## Security review
 Every change to the kernel, ps3rsx, Mesa, a patched system library, root helpers, sudoers, maintainer scripts,
-systemd units, polkit/udev rules, the installer, the server's code, the privacy guards (public-export,
-leak-check, licensed.py), CI workflows or the publisher gets a review by a fresh Opus subagent that didn't
+systemd units, polkit/udev rules, the installer, the server's code, the privacy guards (the pre-push
+guard, private_paths.py, leak-check, licensed.py), CI workflows or the publisher gets a review by a fresh Opus subagent that didn't
 write it, at plan time or before the commit, using the checklist in docs/SECURITY-REVIEW.md. Findings go to
-~/Documents/walnut/ (private, never the repository). Anything high or critical is fixed, or brought to the
+private/reviews/ (walnut-private, never main; older ones also in ~/Documents/walnut/). Anything high or critical is fixed, or brought to the
 user, before the change ships.
 
 ## Priorities

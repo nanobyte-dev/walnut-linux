@@ -207,7 +207,7 @@ and `needs_data`; a draft has a build.toml only when something about its build i
 The edition and release are the deb's `X-Walnut-Edition` and `X-Walnut-Release` (below).
 
 Every `licensed/<pkg>/` directory of a bundle has its `[[licensed]]` entry, and every `source` or `script`
-entry its directory (a checkout without licensed directories, the public copy, skips that direction).
+entry its directory (a checkout without licensed directories, a contributor's clone, skips that direction).
 Our licensed builds carry the edition and release fields the console's import writes (docs/PACKAGING.md "What it holds"): `edition` and `release` here, or `[data_setup] editions`; a source package's `debian/control` says them as `XB-X-Walnut-Edition`/`XB-X-Walnut-Release` and `check.py` holds both to build.toml.
 The catalog's `patched_by` is no key: it is the source packages of ours in the bundle's `packages/` and its
 engine's (`check.patched_by`). An engine's build.toml takes `packages` (the engine's packages its games run)
@@ -296,7 +296,7 @@ plays, `tyrian-data.sh` in opentyrian; openrct2's `rct2-data.sh` is retired, gam
 `roller-coaster-tycoon2-data` from the CD instead): text only, built on our own PC, never by CI, published to
 the password-protected licensed suite only. A directory here is licensed by its location:
 `tools/licensed.py` *reads it now* (with `packages/licensed/` and the `[[licensed]]` entries of build.toml),
-the public copy drops `gamedb/*/*/licensed/*` from every commit (`tools/public-export.sh`), CI never
+the directory is walnut-private's, never main's (`tools/private_paths.py`; docs/PACKAGING.md), CI never
 gets a workflow for it (`github-ci/gen-workflows.py`). `licensed.py check` wants every one declared in
 its own bundle's build.toml.
 
@@ -344,11 +344,11 @@ Ratings come only from played sessions; benchmarks never rate (docs/GAMEDB.md).
   | `shots/` | every screenshot of the session as JPEG, 800x450: `ps3-<s>s.jpg` the timed ones, `ps3-mark-<t>s.jpg` the player's own (Alt+F12, Select+Start); `pc/pc-<s>s.jpg` the PC reference the review sheet had (build/bench-ref) |
   | `raw/` | the harness's files a re-derivation reads, each scrubbed (home directories, MAC and LAN addresses, the console's and this PC's user and host names) and xz-compressed as `raw/<its path in the run>.xz`: `bench.txt`, `versions`, `hud/` (the frame times), `samples`, `result`, `temps`, `out.log`, `game.log`, `dmesg.log` (the run's part), `input.tsv`, `xruns.tsv`, `xruns.log`, the memory snapshots, `Xorg.0.log`, `shots/geometry.tsv`, `fresh-home/` (the game's settings as the session wrote them: text files up to 64 KB); `pc/` the reference's `bench.txt` and `versions`; `import.toml` the importer's inputs (the run's name, `--launcher`, `--shots`, `--rules`, what was left out; `frozen = true`: a record kept as an older importer derived it) |
 
-  `shots/` and `raw/` are Git LFS files; CI fetches only the gallery (`tools/gamedb/gallery.py`). `raw/` is
-  private: the public copy strips `gamedb/**/raw/**` (`tools/public-export.sh`), and `check.py`'s
+  `shots/` are Git LFS files; CI fetches only the gallery (`tools/gamedb/gallery.py`). `raw/` is
+  private: plain files in walnut-private, never in main (`tools/gamedb/submissions.py` commits them there), and `check.py`'s
   public-safe scan refuses, in `result.toml`, `form.toml`, `review.md` and every `raw/` file (read
   decompressed), a home directory, a LAN address, a MAC address, the private user and host names
-  (from config.local.mk and this machine; the public copy has none to look for) and a `raw/` path that
+  (from config.local.mk and this machine; a contributor's clone has none to look for) and a `raw/` path that
   matches a licensed leak glob. The catalog, the site and the app name a screenshot by its path in the
   bundle, `rating/sessions/<run>/shots/<file>.jpg`, which is also its URL under `games/<id>/` on the site.
 
