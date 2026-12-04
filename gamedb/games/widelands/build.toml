@@ -1,0 +1,2 @@
+# How Widelands is built, installed and integrated (gamedb/README.md "build.toml").
+packages = ["widelands", "widelands-data"]
