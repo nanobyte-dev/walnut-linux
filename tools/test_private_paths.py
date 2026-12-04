@@ -178,7 +178,7 @@ class Rules(unittest.TestCase):
 
 
 class CommitCheckModes(unittest.TestCase):
-    """the commit check refuses walnut-private's paths staged in main in the maintainer's clone only"""
+    """the commit check refuses walnut-private's paths staged in main, in every kind of clone"""
 
     def setUp(self):
         sys.path.insert(0, str(HERE / "commit_tests" / "tests"))
@@ -203,22 +203,17 @@ class CommitCheckModes(unittest.TestCase):
             self.r.write(p, "x\n")
             self.r.add(p)
 
-    def test_maintainer_refuses(self):
-        os.environ["WALNUT_PRIVATE_GIT"] = str(self.priv)
-        os.environ.pop("WALNUT_CONTRIBUTOR_MODE", None)
+    def test_refused_in_every_clone(self):
+        # after the switch: the maintainer's clone, one without walnut-private (a fresh clone, a linked
+        # worktree) and a contributor's all refuse walnut-private's paths staged in main
         self.stage()
-        errs = [e for e in self.r.errors(["private"]) if "walnut-private's file" in e[3]]
-        self.assertEqual(sorted(e[2] for e in errs), ["gamedb/games/g/licensed/pkg/debian/control",
-                                                      "gamedb/games/g/rating/sessions/s/raw/log.txt"])
-
-    def test_before_the_switch_and_contributors_unchanged(self):
-        os.environ.pop("WALNUT_PRIVATE_GIT", None)      # no walnut-private: main tracks them (before the switch)
-        self.stage()
-        self.assertFalse([e for e in self.r.errors(["private"]) if "walnut-private's file" in e[3]])
-        os.environ["WALNUT_PRIVATE_GIT"] = str(self.priv)
-        os.environ["WALNUT_CONTRIBUTOR_MODE"] = "1"
-        self.assertFalse([e for e in self.r.errors(["private"]) if "walnut-private's file" in e[3]])
-
+        for env in ({"WALNUT_PRIVATE_GIT": str(self.priv)}, {}, {"WALNUT_CONTRIBUTOR_MODE": "1"}):
+            for k in ("WALNUT_PRIVATE_GIT", "WALNUT_CONTRIBUTOR_MODE"):
+                os.environ.pop(k, None)
+            os.environ.update(env)
+            errs = [e for e in self.r.errors(["private"]) if "walnut-private's file" in e[3]]
+            self.assertEqual(sorted(e[2] for e in errs), ["gamedb/games/g/licensed/pkg/debian/control",
+                                                          "gamedb/games/g/rating/sessions/s/raw/log.txt"], env)
 
     def test_private_directory_refused_in_every_mode(self):
         self.r.write("private/reviews/r.md", "a review\n")

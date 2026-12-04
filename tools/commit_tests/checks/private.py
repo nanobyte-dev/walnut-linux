@@ -17,8 +17,8 @@
   - new paths under backups/ (the NOR dump), firmware/ or .local/ (at any depth), *.local.* files, and files the
     public export refuses by name (.bin, .img, .pup, .nor, .nand: flash dumps and disk images): the rules are
     tools/private_paths.py's refusal(), one list with the export, the pre-push hook and CI;
-  - in the maintainer's clone (walnut-private beside main, tools/private_repo.py), walnut-private's paths
-    (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's drops) staged in main;
+  - walnut-private's paths (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's drops)
+    staged in main, in every clone (tools/private_repo.py: they belong to walnut-private);
   - images under gamedb/games/**/rating/ committed as files instead of Git LFS pointers;
   - paths of licensed game data (tools/licensed.py file: the leak globs, matched case-insensitively), and the
     game data formats the gamedb's licensed and data_setup games use (tools/game_data.py: WAD, MPQ, AGG, PK3, PAK, GRP, the
@@ -55,14 +55,8 @@ def _private_paths():
     return mod
 
 
-def _private_repo():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("private_repo", str(Path(__file__).resolve().parents[2] / "private_repo.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 LFS_IMAGES = ("gamedb/games/**/rating/**/*.jpg", "gamedb/games/**/rating/**/*.jpeg", "gamedb/games/**/rating/**/*.png",
-              "gamedb/games/**/rating/sessions/**/shots/**", "gamedb/games/**/rating/sessions/**/raw/**")
+              "gamedb/games/**/rating/sessions/**/shots/**")
 DASH5 = "-" * 5
 SECRETS = (
     ("a private key block", re.compile(DASH5 + "BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?" + DASH5)),
@@ -448,10 +442,10 @@ def run(ctx, files):
 
 
 def walnut_private_paths(ctx, pp, paths):
-    """in the maintainer's clone (walnut-private beside main: tools/private_repo.py), the paths walnut-private
-    tracks (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's drops) are refused in main,
-    in case .git/info/exclude lost its lines; before the switch (no walnut-private) main still tracks them"""
-    if not paths or not _private_repo().is_maintainer(ctx.root):
+    """the paths walnut-private tracks (gamedb/**/raw/, gamedb/*/*/licensed/, *.local.txt: tools/private_paths.py's
+    drops) are refused in main, in every clone: the maintainer's (in case .git/info/exclude lost its lines), a linked
+    worktree, a contributor's (nobody adds them to main; CI refuses them too)"""
+    if not paths:
         return
     r = subprocess.run([sys.executable, "-I", str(LICENSED_PY), "--repo", str(ctx.root), "names"], cwd=ctx.root,
                        capture_output=True, text=True)
