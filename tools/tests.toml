@@ -269,7 +269,7 @@ run = ["python3", "-I", "system/installer/test_walnut_install.py"]
 
 [[suite]]
 name = "agent-guard"
-what = "tools/hooks/agent-guard.py, the PreToolUse hook: refused and allowed commands (--no-verify, hooksPath, index.lock, git clean -x, git stash -a, gh pr merge --admin, gh api writes to contents/ and git/refs)"
+what = "tools/hooks/agent-guard.py, the PreToolUse hook: refused and allowed commands (--no-verify, hooksPath and GIT_CONFIG_* hooksPath, index.lock, git clean -x, -e '!...' and any clean in walnut-private, git stash -a, gh pr merge --admin, gh api writes to contents, git/refs, merges, pulls/N/merge, rulesets and branch protection, GraphQL mutations)"
 run = ["python3", "-I", "tools/hooks/test_agent_guard.py"]
 
 [[suite]]
@@ -495,7 +495,7 @@ run = ["python3", "-I", "tools/gamedb/test_private.py"]
 
 [[suite]]
 name = "release-infra"
-what = "licensed versions from walnut-private, the ~local suffix and its exemptions (CI, licensed, BUILD=xcc), deb-prepare's file list, licensed.py and gen-workflows the same on both kinds of clone, the submission guard (tools/test_release_infra.py)"
+what = "licensed versions from walnut-private, the ~local suffix and its exemptions (CI, licensed incl. packages/licensed/, BUILD=xcc, the kernel), deb-prepare's file list, licensed.py and gen-workflows the same on both kinds of clone, the submission guard (tools/test_release_infra.py)"
 run = ["python3", "-I", "tools/test_release_infra.py"]
 
 [[suite]]
@@ -505,7 +505,7 @@ run = ["python3", "-I", "tools/test_version_floor.py"]
 
 [[suite]]
 name = "pre-push"
-what = "tools/hooks/pre-push: the plan's test pushes, URL forms, worktrees, LFS chaining; install.sh's stub and the two-repository setup it writes and checks (tools/hooks/test_pre_push.py)"
+what = "tools/hooks/pre-push: the plan's test pushes, URL forms, worktrees, LFS chaining; install.sh's stub and the two-repository setup it writes and checks (the test switches need --test) (tools/hooks/test_pre_push.py)"
 run = ["python3", "-I", "tools/hooks/test_pre_push.py"]
 
 [[suite]]

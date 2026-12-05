@@ -46,7 +46,7 @@ jobs:
           ^gamedb/(.+/)?licensed/
           ^private/
           ^packages/licensed/
-          \.local\.txt$
+          \.local\.txt(/|$)
           ^packages/.+/classicube-data/
           ^packages/.+/dayofthetentacle-de-data/
           ^packages/.+/dayofthetentacle-en-data/

@@ -9,21 +9,26 @@ contributor's clone, a linked worktree, a CI checkout) is a "contributor clone",
 output there as on the maintainer's clone wherever their output is published.
 
   private_repo.py mode                       prints "maintainer" or "contributor"
-  private_repo.py gitdir                     prints walnut-private's git directory (exit 1 in a contributor clone)
+  private_repo.py gitdir [--disk]            prints walnut-private's git directory (exit 1 in a contributor clone);
+                                             --disk: only the one beside the git dir, the test switches ignored
   private_repo.py ls-files [-o] [-z] [-- PATHSPEC...]
                                              the files git tracks, from both repositories in the maintainer's
                                              clone (-o: also the untracked ones neither repository ignores)
-  private_repo.py setup [--check]            in the maintainer's clone (make hooks runs it): main's info/exclude
+  private_repo.py setup [--check] [--test]   in the maintainer's clone (make hooks runs it): main's info/exclude
                                              has MAIN_EXCLUDE (missing lines are appended), walnut-private's
                                              info/exclude is PRIVATE_EXCLUDE and its info/attributes
                                              PRIVATE_ATTRIBUTES (written when they have no rule; a file with other
                                              rules is reported, never rewritten); warns about a tools/*.local.txt
                                              walnut-private doesn't track. --check writes nothing. Exit 1 when
                                              something is still wrong; nothing to do in a contributor clone.
+                                             It looks for walnut-private on the disk only: the test switches below
+                                             count only with --test, and even then never main's own git dir.
 
 The environment: WALNUT_CONTRIBUTOR_MODE=1 makes any clone a contributor clone (tests, and to check what a
 contributor sees); WALNUT_PRIVATE_GIT=DIR names walnut-private's git directory (tests; it still counts only in a
-main worktree). tools/private-git runs git commands in walnut-private.
+main worktree). setup and install.sh (make hooks) ignore both unless given --test: a stale export would otherwise
+make setup write walnut-private's rules into the wrong git dir, or --check pass without checking anything.
+tools/private-git runs git commands in walnut-private.
 Run it as python3 -I tools/private_repo.py."""
 import os
 import subprocess
@@ -34,12 +39,14 @@ GITDIR_NAME = "walnut-private"
 # the two-repository setup (docs/PACKAGING.md "The maintainer's clone and walnut-private"), one list for make hooks
 # (setup) and its test against tools/private_paths.py's drops (tools/test_private_paths.py):
 # main's .git/info/exclude hides walnut-private's paths from main (not .gitignore, which walnut-private reads too)
-MAIN_EXCLUDE = ("gamedb/**/raw/", "gamedb/*/*/licensed/", "tools/*.local.txt", "/private/", "packages/licensed/")
+MAIN_EXCLUDE = ("gamedb/**/raw/", "gamedb/*/*/licensed/", "tools/*.local.txt", "/private/", "packages/licensed/",
+                "/CLAUDE.local.md")
 MAIN_EXCLUDE_COMMENT = "# walnut-private's files (the maintainer's clone only; tools/private_repo.py, docs/PACKAGING.md)"
 # walnut-private's info/exclude: a whitelist (order matters; every directory on the way down is re-included)
 PRIVATE_EXCLUDE = ("*", "!gamedb/", "!gamedb/**/", "!gamedb/**/raw/**", "!gamedb/*/*/licensed/**", "!packages/",
                    "!packages/licensed/", "!packages/licensed/**", "!tools/", "!tools/*.local.txt", "!private/",
-                   "!private/**")
+                   "!private/**",
+                   "!/CLAUDE.local.md")
 PRIVATE_EXCLUDE_COMMENT = ("# walnut-private tracks only the private paths (whitelist; every directory on the way "
                            "down is re-included)")
 # walnut-private's info/attributes: plain files, never LFS
@@ -59,9 +66,13 @@ def toplevel(root="."):
     return Path(t) if t else None
 
 
-def private_gitdir(root="."):
-    """walnut-private's git directory when root is in the maintainer's main worktree and it exists, else None"""
-    if os.environ.get("WALNUT_CONTRIBUTOR_MODE") == "1":
+TEST_SWITCHES = ("WALNUT_CONTRIBUTOR_MODE", "WALNUT_PRIVATE_GIT")
+
+
+def private_gitdir(root=".", test_env=True):
+    """walnut-private's git directory when root is in the maintainer's main worktree and it exists, else None.
+    test_env=False: the test switches (TEST_SWITCHES) are ignored, only the directory beside the git dir counts"""
+    if test_env and os.environ.get("WALNUT_CONTRIBUTOR_MODE") == "1":
         return None
     top = toplevel(root)
     common = _git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -71,7 +82,7 @@ def private_gitdir(root="."):
     # a linked worktree (its common dir is another checkout's .git) has none of the private files
     if common.resolve() != (top / ".git").resolve():
         return None
-    d = Path(os.environ.get("WALNUT_PRIVATE_GIT") or common / GITDIR_NAME)
+    d = Path((test_env and os.environ.get("WALNUT_PRIVATE_GIT")) or common / GITDIR_NAME)
     return d if (d / "HEAD").is_file() else None
 
 
@@ -79,9 +90,9 @@ def is_maintainer(root="."):
     return private_gitdir(root) is not None
 
 
-def private_git_cmd(root="."):
+def private_git_cmd(root=".", test_env=True):
     """the argv prefix that runs git in walnut-private over root's work tree (ValueError in a contributor clone)"""
-    d = private_gitdir(root)
+    d = private_gitdir(root, test_env=test_env)
     if d is None:
         raise ValueError("no walnut-private here (a contributor clone)")
     # git variables inherited from a hook or another git command (GIT_INDEX_FILE above all) would point this
@@ -129,17 +140,25 @@ def _append(path, comment, lines):
         f.write(("\n".join(([comment] if comment else []) + list(lines)) + "\n").encode())
 
 
-def setup(root=".", write=True, out=sys.stdout):
-    """checks (and with write, completes) the maintainer's two-repository setup; True when it is right"""
-    d = private_gitdir(root)
+def setup(root=".", write=True, out=sys.stdout, test_env=False):
+    """checks (and with write, completes) the maintainer's two-repository setup; True when it is right. The test
+    switches count only with test_env (setup --test)"""
+    def say(s):
+        print(s, file=out)
+
+    if not test_env:
+        ignored = [v for v in TEST_SWITCHES if os.environ.get(v)]
+        if ignored:
+            say("private_repo: setup ignores %s (test switches; setup --test honours them)" % " and ".join(ignored))
+    d = private_gitdir(root, test_env=test_env)
     if d is None:
         return True
     top = toplevel(root)
     common = Path(_git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     ok = True
-
-    def say(s):
-        print(s, file=out)
+    if d.resolve() == common.resolve():
+        say("!! %s is main's own git dir, not walnut-private: nothing written (WALNUT_PRIVATE_GIT?)" % d)
+        return False
 
     main_ex = common / "info" / "exclude"
     have = rules(main_ex)
@@ -168,7 +187,8 @@ def setup(root=".", write=True, out=sys.stdout):
                 % (path, what, "\n   ".join(want)))
             ok = False
     # main's .gitignore lists some tools/*.local.txt, which hides a new one from walnut-private: add -f it
-    r = subprocess.run(private_git_cmd(root) + ["-C", str(top), "ls-files", "-z", "--", "tools/"], capture_output=True)
+    r = subprocess.run(private_git_cmd(root, test_env=test_env) + ["-C", str(top), "ls-files", "-z", "--", "tools/"],
+                       capture_output=True)
     tracked = set(r.stdout.decode("utf-8", "surrogateescape").split("\0")) if r.returncode == 0 else set()
     for f in sorted((top / "tools").glob("*.local.txt")):
         rel = "tools/" + f.name
@@ -187,7 +207,10 @@ def main(argv):
         print("maintainer" if is_maintainer() else "contributor")
         return 0
     if cmd == "gitdir":
-        d = private_gitdir()
+        if rest not in ([], ["--disk"]):
+            print("private_repo: gitdir [--disk]", file=sys.stderr)
+            return 2
+        d = private_gitdir(test_env=not rest)
         if d is None:
             print("private_repo: no walnut-private here (a contributor clone)", file=sys.stderr)
             return 1
@@ -216,10 +239,10 @@ def main(argv):
         sys.stdout.write("".join(f + ("\0" if zero else "\n") for f in files))
         return 0
     if cmd == "setup":
-        if rest not in ([], ["--check"]):
-            print("private_repo: setup [--check]", file=sys.stderr)
+        if any(a not in ("--check", "--test") for a in rest):
+            print("private_repo: setup [--check] [--test]", file=sys.stderr)
             return 2
-        return 0 if setup(".", write=not rest) else 1
+        return 0 if setup(".", write="--check" not in rest, test_env="--test" in rest) else 1
     print("private_repo: unknown command %s" % cmd, file=sys.stderr)
     return 2
 

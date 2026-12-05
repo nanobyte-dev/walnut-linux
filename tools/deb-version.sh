@@ -6,7 +6,7 @@
 # deb-build.sh, deb-chroot.sh, build-containers/Dockerfile.deb), so versions only grow. Every commit on
 # main adds one to the count (main's history is linear), so a later commit never gives a smaller N.
 #
-# Licensed packages (a package.conf under gamedb/<games|engines>/<id>/licensed/<name>/): their sources
+# Licensed packages (a package.conf under gamedb/<games|engines>/<id>/licensed/<name>/ or packages/licensed/): their sources
 # are not in main's history but in walnut-private, the maintainer's second git directory over the same
 # work tree (tools/private_repo.py), so N is the sum of two counts: walnut-private's commit count up to
 # the last commit that touched this package (not its newest commit: a session import for another game
@@ -20,8 +20,10 @@
 # the official <N>, so the next official build replaces it and a local build never collides with a published
 # version. Official (the plain N): CI (GITHUB_ACTIONS=true), a caller that asks for the official number
 # (WALNUT_OFFICIAL_VERSION=1: github-ci/batch-publish.py computing what a commit's version must be), a
-# licensed package (always built here, published to the licensed suite by apt-repo/licensed-publish.sh) and a
-# BUILD=xcc package (built here, handed to CI by tools/prebuilt-upload.sh, whose sha256 pin CI compares with
+# licensed package (always built here, published to the licensed suite by apt-repo/licensed-publish.sh), the
+# kernel (linux: its ABI name carries the number, so "~local" would make a separate kernel package that sorts above
+# the official one of the same N in ps3-update-kboot's menu; a local and an official build of N share a name, as
+# before ~local) and a BUILD=xcc package (built here, handed to CI by tools/prebuilt-upload.sh, whose sha256 pin CI compares with
 # the version this script computes there, so nothing but the plain N passes). LINUX_VARIANT and a dirty tree
 # are ~dev as before, in CI too.
 #
@@ -52,7 +54,7 @@ if gd=$(python3 -I tools/private_repo.py gitdir 2>/dev/null); then
 	priv=(git "--git-dir=$gd" "--work-tree=$PWD")
 fi
 licensed=
-case $PD in gamedb/*/*/licensed/*) licensed=1 ;; esac
+case $PD in gamedb/*/*/licensed/*|packages/licensed/*) licensed=1 ;; esac
 # a licensed package whose files main doesn't track (they moved to walnut-private) and no walnut-private found
 # (contributor mode still set, a .git that is a gitfile, a damaged walnut-private): counting main alone would give
 # a lower number than the published one, so stop
@@ -104,6 +106,9 @@ else
 	[ "${GITHUB_ACTIONS:-}" != true ] && [ "${WALNUT_OFFICIAL_VERSION:-}" != 1 ] || official=1
 	[ -z "$licensed" ] || official=1
 	[ -n "$official" ] || [ "$(python3 -I tools/pkgconf.py get "$PKG" BUILD 2>/dev/null || true)" != xcc ] || official=1
+	# the kernel: "~local" would reach the ABI name (.local, tools/deb-prepare.sh), a different package that installs
+	# next to the official kernel of the same N and outranks it in the boot menu; a local kernel is the plain N
+	[ "$PKG" != linux ] || official=1
 	[ -n "$official" ] || n="$n~local"
 fi
 echo "$n"

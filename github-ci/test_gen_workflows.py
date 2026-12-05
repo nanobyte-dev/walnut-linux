@@ -99,6 +99,18 @@ class Lint(unittest.TestCase):
 		self.assertTrue(self.lint({"a.yml": "name: x\n"}, yaml=True))	# not a workflow
 		self.assertEqual(self.lint({}), [])
 
+	def test_yaml_extension_is_read_and_refused(self):
+		"""L13: GitHub runs .yaml workflows too; the lint reads them like .yml and refuses the name"""
+		ok = "on:\n  push:\njobs:\n  a:\n    runs-on: x\n"
+		errs = self.lint({"a.yaml": ok}, yaml=True)
+		self.assertEqual(len(errs), 1, errs)
+		self.assertIn("a.yaml: a .yaml workflow", errs[0])
+		bad = "on:\n  pull_request_target:\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo ${{ secrets.K }}\n"
+		errs = self.lint({"x.yaml": bad}, yaml=True)
+		self.assertIn("x.yaml: pull_request_target", errs)
+		self.assertTrue([e for e in errs if "fork" in e], errs)		# and the job rules ran on it
+		self.assertEqual(self.lint({"a.yml": ok}, yaml=True), [])
+
 	def test_deploy_key_environments(self):
 		"""V1/L10: each workflow's jobs use the deploy key only in the environment meant for it"""
 		def wf(env):

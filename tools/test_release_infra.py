@@ -201,6 +201,23 @@ class LocalSuffix(Repo):
         self.switch()
         self.assertRegex(self.n("lic"), r"^\d+$")
 
+    def test_a_package_under_packages_licensed_is_licensed(self):
+        # licensed like gamedb's licensed/ (exempt from ~local, counted with walnut-private), not a free package
+        self.put("packages/licensed/pl/package.conf", "TYPE=native\n")
+        self.put("packages/licensed/pl/debian/control", "Source: pl\nSection: local/games\n\nPackage: pl\n")
+        self.commit("pl")
+        self.assertRegex(self.n("pl"), r"^\d+$")
+        self.assertRegex(self.n("free"), r"^\d+~local$")
+
+    def test_the_kernel_is_exempt(self):
+        # its ABI name carries the number (deb-prepare.sh): a .local kernel would be another package, installed next to
+        # the official one of the same N and listed above it by ps3-update-kboot; a local kernel is the plain N
+        plain = self.n("linux", WALNUT_OFFICIAL_VERSION="1")
+        self.assertRegex(plain, r"^\d+$")
+        self.assertEqual(self.n("linux"), plain)
+        self.put("packages/g/linux/debian/control", "Source: linux\nSection: kernel\n\nPackage: linux\n# x\n")
+        self.assertRegex(self.n("linux"), r"^\d+~dev\d{14}$")                 # a dirty tree is still a test build
+
     def test_variant_stays_dev(self):
         self.assertRegex(self.n("linux", LINUX_VARIANT="lockdep"), r"^\d+~dev\d{14}$")
         self.assertRegex(self.n("linux", LINUX_VARIANT="lockdep", GITHUB_ACTIONS="true"), r"^\d+~dev\d{14}$")
@@ -350,7 +367,8 @@ class SubmissionGuard(Repo):
     def test_guard_agrees_with_private_paths(self):
         """the guard refuses exactly what tools/private_paths.py calls private by where it is, with the real names"""
         self.assertTrue(self.names)
-        rels = ["tools/x.local.txt", "a/b.local.txt", "a/B.LOCAL.TXT", "packages/licensed/p/f", "gamedb/games/g/licensed/p/f",
+        rels = ["tools/x.local.txt", "a/b.local.txt", "a/B.LOCAL.TXT", "tools/y.local.txt/f", "a/c.LOCAL.txt/d/f",
+                "a/b.local.txtx/f", "packages/licensed/p/f", "gamedb/games/g/licensed/p/f",
                 "gamedb/engines/e/licensed/p/f", "gamedb/games/g/x/licensed/f", "gamedb/games/g/rating/sessions/s/raw/f",
                 "gamedb/raw/f", "private/a", "Private/a", "docs/private/a", "docs/ok.md", "gamedb/games/g/rating/notes.md",
                 "tools/ok.py", "packages/licensedx/f"]

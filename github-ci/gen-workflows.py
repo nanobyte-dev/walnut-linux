@@ -456,7 +456,8 @@ def tier_errors(pkgs, licensed, lists):
 	return errs
 
 
-WORKFLOW_FILES = lambda: sorted(glob.glob(f"{WF}/*.yml"))
+# GitHub runs .yaml files too: the lint reads them, and refuses them (rules keyed on a file's name expect .yml)
+WORKFLOW_FILES = lambda: sorted(glob.glob(f"{WF}/*.yml") + glob.glob(f"{WF}/*.yaml"))
 WRITE_OK = {"walnut-publish.yml", "release-image.yml"}	# job-level write permissions: the testing publisher's artifacts and dispatch, the GitHub release
 STABLE_ENV_RE = re.compile(r"environment:\s*(?:walnut-stable|walnut-\$\{\{ inputs\.channel \}\})")
 
@@ -753,6 +754,8 @@ def workflow_lint(check_yaml=True):
 	errs = []
 	for f in WORKFLOW_FILES():
 		name = os.path.basename(f)
+		if name.endswith(".yaml"):
+			errs.append(f"{name}: a .yaml workflow (name it .yml: the rules for named workflows match .yml names)")
 		if check_yaml:
 			e = yaml_errors(name, open(f).read())
 			errs += e
@@ -838,7 +841,7 @@ jobs:
 # tools/private_paths.py (DROP_FIXED, then DROP_PER_NAME for each licensed name: git filter-repo's * crosses /, so
 # packages/*/NAME/* is NAME as a directory anywhere below packages/<dir>/) and its gamedb licensed/ at any depth
 GUARD_FIXED = (r"^submissions/", r"^gamedb/(.+/)?raw/", r"^gamedb/(.+/)?licensed/", r"^private/", r"^packages/licensed/",
-               r"\.local\.txt$")
+               r"\.local\.txt(/|$)")
 
 
 def guard_names():

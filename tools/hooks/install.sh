@@ -1,5 +1,5 @@
 #!/bin/bash
-# install.sh [--check]: make hooks. Every hook runs a pinned copy of its code, never the checkout's: make hooks copies
+# install.sh [--check] [--test]: make hooks. Every hook runs a pinned copy of its code, never the checkout's: make hooks copies
 # the guard (tools/hooks/pre_push.py's GUARD list: the commit hooks tools/hooks/pre-commit and commit-msg, all of
 # tools/commit_tests/, the push guard tools/hooks/pre_push.py and what they import, the allow lists) from main's
 # last commit (never the work tree) into <common git dir>/walnut-guard/, read-only, and writes
@@ -21,7 +21,18 @@
 # --check (make test's commit-hooks suite): exit 1 unless the stubs are installed as this script writes them and
 # the pinned copy is byte for byte main's last commit of the guard's list (and holds nothing else), and in the
 # maintainer's clone that the two-repository setup is right (it writes nothing).
+# walnut-private is looked for on the disk only (<common git dir>/walnut-private): the test switches
+# WALNUT_PRIVATE_GIT and WALNUT_CONTRIBUTOR_MODE (tools/private_repo.py) count only with --test, so a stale export
+# can't point the setup at another git dir or make --check skip it.
 set -euo pipefail
+check= test=
+for a in "$@"; do
+	case $a in
+	--check) check=1 ;;
+	--test) test=1 ;;
+	*) echo "usage: install.sh [--check] [--test]" >&2; exit 2 ;;
+	esac
+done
 cd "$(dirname "$0")/../.."
 dir=$(git rev-parse --git-path hooks)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -106,10 +117,22 @@ pin_guard() {	# copy the guard from main's last commit into $pin (read-only file
 	mv "$tmp" "$pin"
 	echo ">> $pin: the hooks' code, pinned from main $(git rev-parse --short refs/heads/main)"
 }
-private_dir=$(python3 -I tools/private_repo.py gitdir 2>/dev/null || true)
+if [ -n "$test" ]; then
+	private_dir=$(python3 -I tools/private_repo.py gitdir 2>/dev/null || true)
+	setup=(python3 -I tools/private_repo.py setup --test)
+else
+	private_dir=$(python3 -I tools/private_repo.py gitdir --disk 2>/dev/null || true)
+	setup=(python3 -I tools/private_repo.py setup)
+	for v in WALNUT_PRIVATE_GIT WALNUT_CONTRIBUTOR_MODE; do
+		[ -z "${!v:-}" ] || echo "note: $v is ignored here (a test switch; install.sh --test honours it)" >&2
+	done
+fi
+if [ -n "$private_dir" ] && [ "$(cd "$private_dir" && pwd -P)" = "$(cd "$common" && pwd -P)" ]; then
+	echo "!! $private_dir is main's own git dir, not walnut-private (WALNUT_PRIVATE_GIT?): nothing written" >&2; exit 1
+fi
 hooks=(pre-commit commit-msg pre-push)
 bad=0
-if [ "${1:-}" = --check ]; then
+if [ -n "$check" ]; then
 	for h in "${hooks[@]}"; do
 		f=$dir/$h
 		if [ ! -x "$f" ] || [ "$(cat "$f")" != "$(stub "$h")" ]; then
@@ -122,7 +145,7 @@ if [ "${1:-}" = --check ]; then
 		if [ ! -x "$f" ] || [ "$(cat "$f")" != "$(stub private-pre-push)" ]; then
 			echo "!! $f is not walnut-private's guard: make hooks"; bad=1
 		fi
-		python3 -I tools/private_repo.py setup --check || bad=1
+		"${setup[@]}" --check || bad=1
 	fi
 	[ $bad = 1 ] || echo "commit hooks installed: pre-commit, commit-msg, pre-push (pinned from main)"
 	exit $bad
@@ -151,6 +174,6 @@ if [ -n "$private_dir" ]; then
 		stub private-pre-push > "$f.tmp" && chmod 755 "$f.tmp" && mv "$f.tmp" "$f"
 		echo ">> $f -> walnut-private's guard (private repositories only)"
 	fi
-	python3 -I tools/private_repo.py setup || bad=1
+	"${setup[@]}" || bad=1
 fi
 exit $bad

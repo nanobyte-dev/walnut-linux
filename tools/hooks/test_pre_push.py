@@ -825,10 +825,10 @@ class Install(unittest.TestCase):
         priv = self.tmp / "walnut-private"
         self.git("init", "-q", "--bare", str(priv), top=False)
         env = dict(self.env, WALNUT_PRIVATE_GIT=str(priv))
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("--private-repo", (priv / "hooks/pre-push").read_text())
-        self.assertEqual(self.install("--check", env=env).returncode, 0)
+        self.assertEqual(self.install("--check", "--test", env=env).returncode, 0)
         (self.w / "tools/x.local.txt").write_text("private\n")
         pg = ["--git-dir=%s" % priv, "--work-tree=%s" % self.w]
         self.git(*pg, "add", "-f", "tools/x.local.txt", top=False, env=env)
@@ -847,7 +847,7 @@ class Install(unittest.TestCase):
             self.assertEqual(r.returncode, rc, url)
         # --check notices a missing walnut-private hook
         (priv / "hooks/pre-push").unlink()
-        self.assertEqual(self.install("--check", env=env).returncode, 1)
+        self.assertEqual(self.install("--check", "--test", env=env).returncode, 1)
 
     def private_setup(self):
         priv = self.tmp / "walnut-private"
@@ -861,11 +861,11 @@ class Install(unittest.TestCase):
         priv, env = self.private_setup()
         main_ex = self.w / ".git/info/exclude"
         main_ex.write_text("# mine\nbuild-local/")      # the user's own line, no newline at the end
-        r = self.install("--check", env=env)
+        r = self.install("--check", "--test", env=env)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("lacks walnut-private's paths", r.stdout)
         self.assertEqual(main_ex.read_text(), "# mine\nbuild-local/")
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(main_ex.read_text().startswith("# mine\nbuild-local/\n"))
         self.assertEqual(pr.rules(main_ex), ["build-local/", *pr.MAIN_EXCLUDE])
@@ -873,16 +873,16 @@ class Install(unittest.TestCase):
         self.assertEqual(pr.rules(priv / "info/attributes"), list(pr.PRIVATE_ATTRIBUTES))
         files = [main_ex, priv / "info/exclude", priv / "info/attributes"]
         before = [f.read_bytes() for f in files]
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual([f.read_bytes() for f in files], before)
-        self.assertEqual(self.install("--check", env=env).returncode, 0)
+        self.assertEqual(self.install("--check", "--test", env=env).returncode, 0)
         # main's git no longer sees a private file; a line lost later is appended again, alone
         (self.w / "gamedb/games/g/rating/raw").mkdir(parents=True)
         (self.w / "gamedb/games/g/rating/raw/log.txt").write_text("x\n")
         self.assertEqual(self.git("status", "--porcelain", "--", "gamedb").stdout, "")
         main_ex.write_text(main_ex.read_text().replace("tools/*.local.txt\n", ""))
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(pr.rules(main_ex)), sorted(["build-local/", *pr.MAIN_EXCLUDE]))
 
@@ -892,14 +892,14 @@ class Install(unittest.TestCase):
         (priv / "info").mkdir(exist_ok=True)
         (priv / "info/exclude").write_text("*\n!gamedb/\n")
         (priv / "info/attributes").write_text("* filter=lfs\n")
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("is not walnut-private's whitelist (left alone", r.stdout)
         self.assertIn("is not walnut-private's attributes (left alone", r.stdout)
         self.assertIn(pr.PRIVATE_EXCLUDE[-1], r.stdout)
         self.assertEqual((priv / "info/exclude").read_text(), "*\n!gamedb/\n")
         self.assertEqual((priv / "info/attributes").read_text(), "* filter=lfs\n")
-        self.assertEqual(self.install("--check", env=env).returncode, 1)
+        self.assertEqual(self.install("--check", "--test", env=env).returncode, 1)
 
     def test_warns_about_a_list_walnut_private_doesnt_track(self):
         """L3: main's .gitignore hides a new tools/*.local.txt from walnut-private: make hooks names it (no failure)"""
@@ -908,14 +908,53 @@ class Install(unittest.TestCase):
             (self.w / "tools" / f).write_text("private\n")
         pg = ["--git-dir=%s" % priv, "--work-tree=%s" % self.w]
         self.git(*pg, "add", "-f", "tools/kept.local.txt", top=False, env=env)
-        r = self.install(env=env)
+        r = self.install("--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("!! tools/new.local.txt is not in walnut-private", r.stdout)
         self.assertNotIn("kept.local.txt", r.stdout)
         self.assertNotIn("private\n", r.stdout)
-        r = self.install("--check", env=env)
+        r = self.install("--check", "--test", env=env)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("tools/new.local.txt", r.stdout)
+
+    def test_test_switches_need_the_test_flag(self):
+        """L8: make hooks and setup ignore WALNUT_PRIVATE_GIT and WALNUT_CONTRIBUTOR_MODE unless given --test, and
+        never take main's own git dir for walnut-private"""
+        git_dir = self.w / ".git"
+        attrs, pre_push = git_dir / "info/attributes", self.hooks / "pre-push"
+        self.assertEqual(self.install().returncode, 0)
+        before = (attrs.read_bytes() if attrs.exists() else None, pre_push.read_bytes(),
+                  (git_dir / "info/exclude").read_bytes())
+        stale = dict(self.env, WALNUT_PRIVATE_GIT=str(git_dir))       # a stale export naming main's .git
+        r = self.install(env=stale)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("WALNUT_PRIVATE_GIT is ignored", r.stderr)
+        r = subprocess.run(["python3", "-I", "tools/private_repo.py", "setup"], cwd=self.w, capture_output=True,
+                           text=True, env=stale)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # with --test the switch counts, but main's own git dir is refused before anything is written
+        r = self.install("--test", env=stale)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("main's own git dir", r.stderr)
+        r = subprocess.run(["python3", "-I", "tools/private_repo.py", "setup", "--test"], cwd=self.w,
+                           capture_output=True, text=True, env=stale)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        after = (attrs.read_bytes() if attrs.exists() else None, pre_push.read_bytes(),
+                 (git_dir / "info/exclude").read_bytes())
+        self.assertEqual(after, before, "main's attributes, exclude or pre-push changed")
+        self.assertIn(b"walnut-guard/tools/hooks/pre_push.py", pre_push.read_bytes())
+        # a real walnut-private beside the git dir, its setup not done: contributor mode doesn't hide that
+        priv = git_dir / "walnut-private"
+        self.git("init", "-q", "--bare", str(priv), top=False)
+        contrib = dict(self.env, WALNUT_CONTRIBUTOR_MODE="1")
+        r = self.install("--check", env=contrib)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("is not walnut-private's guard", r.stdout)
+        r = subprocess.run(["python3", "-I", "tools/private_repo.py", "setup", "--check"], cwd=self.w,
+                           capture_output=True, text=True, env=contrib)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("lacks walnut-private's paths", r.stdout)
+        self.assertEqual(self.install("--check", "--test", env=contrib).returncode, 0)   # --test: it counts
 
     def test_no_private_setup_in_a_contributor_clone(self):
         r = self.install()
