@@ -174,8 +174,9 @@ class LocalSuffix(Repo):
         self.commit("big and linux")
 
     def n(self, pkg, **env):
-        e = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "WALNUT_OFFICIAL_VERSION")}
-        e.update(self.env, **env)
+        # run() starts from os.environ: blank the switches (on a runner GITHUB_ACTIONS=true is set), then apply env
+        e = dict(self.env, GITHUB_ACTIONS="", WALNUT_OFFICIAL_VERSION="")
+        e.update(env)
         return run(["tools/deb-version.sh", pkg], self.r, e).stdout.split("\n")[0]
 
     def test_clean_local_build_is_tilde_local(self):
