@@ -1,4 +1,4 @@
-"""versions: our version never changes the original's (docs/PACKAGING.md "Versions"; CLAUDE.md). The
+"""versions: our version never changes the original's (docs/PACKAGING.md "Versions"; docs/RULES.md "Versions"). The
 versions themselves are made by tools/deb-prepare.sh (debsrc: <VERSION>+ps3.N, upstream:
 <UPVER>-<DEBREV>+ps3.N, native: 0.N) with N from tools/deb-version.sh, so what a commit can get wrong is
 in package.conf and debian/control:

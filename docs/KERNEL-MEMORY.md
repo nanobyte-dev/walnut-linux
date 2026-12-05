@@ -205,7 +205,7 @@ against 21.2 MB. The release kernel .472 reads 222716 kB.
 | 2 | Console at 720p: `ps3fb=5M`, `mode:131` | **4 MB** (computed) | the output becomes 720p for X as well | boot args | open: the user's decision (D2) |
 | 3 | `# CONFIG_KALLSYMS_ALL is not set` | **1.0 MB** image + **0.64 MB** modules (measured + modelled) | low: oopses still show function names; data symbols disappear | kernel config | **done**, release |
 | 4 | Drop IPV6, IO_URING, QUOTA, KEXEC, HUGETLBFS; `NFS_V4=m` | **1.0 MB** (measured, variant) | low-medium: some userspace may expect IPv6 sockets or io_uring (libraries fall back). NFS root (v3) stays. Nothing uses our kexec (netboot kexec runs in Petitboot's kernel) | kernel config | **done**, release |
-| 5 | Rootfs: stop zram once ps3vswap is up | 1.5 MB table (vmalloc `disksize_store`, 384M x 16 B) plus its compressed pages | low | system/image/customize.sh:97-107 | not done: system trims wait (CLAUDE.md "Memory trims"); backlog |
+| 5 | Rootfs: stop zram once ps3vswap is up | 1.5 MB table (vmalloc `disksize_store`, 384M x 16 B) plus its compressed pages | low | system/image/customize.sh:97-107 | not done: system trims wait ([RULES.md](RULES.md#memory-trims) "Memory trims"); backlog |
 | 6 | Rootfs: seccomp filters from systemd units, 126 BPF programs x 8K in vmalloc | 1.0 MB (`/proc/vmallocinfo`) | low: drop `SystemCallFilter=` on resident services, or `SECCOMP=n` | rootfs / kernel | not done, as row 5; backlog |
 | 7 | Keep `cfg80211` from loading (`install cfg80211 /bin/false`); find who loads it first | 483K (refcount 0) | low; a USB Wi-Fi stick would stop working | rootfs | not done, as row 5; backlog |
 | 8 | `LOG_BUF_SHIFT=16` (15 if you trust netconsole) | 288K (432K) | low | kernel config | **done** (16), release |
@@ -390,7 +390,7 @@ default on (`ps3fb.shadow_release=1` in `packages/patched/kernel/linux/flavours/
 - 2026-10-16: the recommended set shipped as the `ps3-release` flavour, `MemTotal` +8712 kB. While
   doing it, `STRICT_MODULE_RWX` turned out to select `STRICT_KERNEL_RWX` on powerpc, so both are off.
 - 2026-10-17: rows 5-7 (zram, seccomp, cfg80211) set aside by the user's rule that memory comes
-  from game mode, not from disabling what a desktop user expects (CLAUDE.md "Memory trims").
+  from game mode, not from disabling what a desktop user expects ([RULES.md](RULES.md#memory-trims) "Memory trims").
 - 2026-10-18: local/0043 written; it was meant for the .457 test kernel, which never booted, and
   went into the release kernel .472 instead.
 

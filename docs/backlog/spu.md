@@ -83,7 +83,7 @@ utilisation to the backlog until games use the SPUs near 100%.
 
 ### Video decoding on the SPEs
 
-Not ranked: parked by CLAUDE.md ("Park side projects (... HEVC decoder ...) unless asked").
+Not ranked: a parked side project (HEVC decoder and similar), done only if the maintainer asks.
 MPEG-2 first (IDCT, motion compensation; 4-8 weeks), then H.264 (months); an 8-bit 1080p30 HEVC
 decoder looks feasible but is months of work. The RSX has no usable video decode block; GameOS
 decodes on the SPEs through Sony's VDEC. Prior art: spu-medialib (2007), an SPU MPEG-2 IDCT whose

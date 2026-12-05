@@ -23,7 +23,7 @@ This is the first background read, from 2026-10-13: what Linux on the PS3 looks 
 - No hardware video decoder. GameOS decodes H.264 on the SPUs via Sony's VDEC.
 - Existing clients: MontyMcK/JellyFin-PS3 (native, H.264 1080p via VDEC) and FloStyle/m7-jellyfin-neo (a Movian plugin). HEVC and AV1 mean a server-side transcode.
 - An SPU HEVC decoder looks feasible for 8-bit 1080p30 (x265 enables WPP by default), but it is months of work. AV1 is much harder.
-- Parked by [CLAUDE.md](../../CLAUDE.md) until the baseline runs; see [backlog/spu.md](../backlog/spu.md).
+- Parked (a side project, see [backlog/README.md](../backlog/README.md)) until the baseline runs; see [backlog/spu.md](../backlog/spu.md).
 
 ## Spare hardware
 

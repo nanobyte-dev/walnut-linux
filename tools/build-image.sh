@@ -170,7 +170,7 @@ if [ "$PROFILE" = "public" ]; then
 	python3 -I tools/image-check.py "$OUT/debian-ppc64.tar.tmp" || { rm -f "$OUT/debian-ppc64.tar.tmp"; echo "!! the public image failed tools/image-check.py"; exit 1; }
 fi
 
-# The previous image is kept as one backup (images are ephemeral: CLAUDE.md)
+# The previous image is kept as one backup (images are ephemeral: AGENTS.md "The shell")
 [ ! -e "$OUT/debian-ppc64.tar" ] || mv "$OUT/debian-ppc64.tar" "$OUT/debian-ppc64.prev.tar"
 mv "$OUT/debian-ppc64.tar.tmp" "$OUT/debian-ppc64.tar"
 chown "$OWNER" "$OUT" "$OUT/debian-ppc64.tar"

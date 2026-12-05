@@ -125,7 +125,7 @@ Seven items found missing from the backlog. They are not in the ranked list; ran
 | [The reserved SPE's busy % and a shared SPE scheduler](spu.md#the-reserved-spes-busy-percentage-and-a-shared-spe-scheduler) | a measured figure; a scheduler once the SPEs are busy | S, L | PS3 |
 | [Does the VRAM swap hurt GPU-bound games, and dynamic pool sizing](memory.md#vram-budget-in-game-mode) (rank 4, expanded) | fewer crashes and stalls in GPU-bound games | S-M | PS3 |
 
-Parked by CLAUDE.md, not ranked: [video decoding on the SPEs](spu.md#video-decoding-on-the-spes)
+Parked as a side project (below), not ranked: [video decoding on the SPEs](spu.md#video-decoding-on-the-spes)
 (was IDEAS #24).
 
 ## Measured, waiting for a default decision
@@ -186,21 +186,21 @@ Reasoned:
 
 ## Postponed by the user's rules
 
-**System trims** (CLAUDE.md "Memory trims", the user, 2026-10-17): nothing a desktop user expects is
+**System trims** ([RULES.md](../RULES.md#memory-trims) "Memory trims", the maintainer, 2026-10-17): nothing a desktop user expects is
 disabled for good; the memory comes from game mode, which unloads, freezes or pauses the rest while a
 game runs. So these wait: zram off once ps3vswap is up (its 1.5 MB table plus its pages), the seccomp
 filters of resident services (126 BPF programs of 8K, 1.0 MB), `cfg80211` kept from loading (483K; a
 USB Wi-Fi stick would stop working), `dhash_entries=8192 ihash_entries=4096` (288K), the wallpaper
 out of its 8 MB shared segment for good (it leaves in game mode instead), a journal size limit.
 
-**Side projects** (CLAUDE.md "Priorities": parked unless asked): video decoding on the SPEs (the
+**Side projects** (parked unless the maintainer asks): video decoding on the SPEs (the
 HEVC decoder), the power-control rig. The Core 2 + 7600 GT box serves only to test our nv30 patches
-for upstream (the user, 2026-10-18); setting it up is the user's.
+for upstream ([RULES.md](../RULES.md#least-new-code), 2026-10-18); setting it up is the maintainer's.
 
-## Decisions (the user, 2026-10-17)
+## Decisions (the maintainer, 2026-10-17)
 
 1. **System trims:** dropped. The permanent trims of the old plan go; memory comes from game mode
-   (CLAUDE.md "Memory trims"), which already unloads the wallpaper and freezes the desktop.
+   ([RULES.md](../RULES.md#memory-trims) "Memory trims"), which already unloads the wallpaper and freezes the desktop.
 2. **VRAM swap and game VRAM:** a measurement, not a decision: which path the heavy games take (the
    swap giving VRAM back, or GART spill) is measured before the reserve is resized
    ([memory.md, "VRAM budget in game mode"](memory.md#vram-budget-in-game-mode)).
@@ -217,7 +217,7 @@ for upstream (the user, 2026-10-18); setting it up is the user's.
    fine when it plays smoothly.
 2. **Fan policy from Linux is allowed**, only through the System Manager's fan-policy service, SYSCON
    automatic at boot and on every exit path, a fixed floor of at least 60% only on request. Other
-   SYSCON writes stay forbidden (CLAUDE.md).
+   SYSCON writes stay forbidden ([RULES.md](../RULES.md#fan-policy-from-linux-and-no-other-syscon-writes)).
 3. **OtherOS++ patches:** dropped `/dev/ps3sysmngr` (0060), the BD vendor commands (0090), the
    Jupiter Wi-Fi driver with the eurus repository write (0170, 0160, 0316); `PS3_DISP_MANAGER` off.
 4. **Open for the user** at the time: the stable publish of the READY set, [Luanti](../../gamedb/games/luanti/)'s default, the
@@ -254,7 +254,7 @@ for upstream (the user, 2026-10-18); setting it up is the user's.
 | IDEAS #21 | [Vertex texture fetch, derivatives, instancing](graphics.md#vertex-texture-fetch-derivatives-instancing) |
 | IDEAS #22 | [Audio libraries on the PPE](spu.md#audio-libraries-on-the-ppe) |
 | IDEAS #23 | [Dev loop questions](platform.md#dev-loop-questions), [Remote Start by Wake-on-LAN, idle auto-off](platform.md#remote-start-by-wake-on-lan-idle-auto-off) |
-| IDEAS #24 | parked by CLAUDE.md: [Video decoding on the SPEs](spu.md#video-decoding-on-the-spes) |
+| IDEAS #24 | parked side project: [Video decoding on the SPEs](spu.md#video-decoding-on-the-spes) |
 | IDEAS #25 (formats nv30 fetches) | measured in batch 17 (row 69): [MEMORY.md](../MEMORY.md); the defaults: "Measured, waiting for a default decision" above |
 | IDEAS #26 | [SuperTuxKart's missing sound](../../gamedb/games/supertuxkart/todo.toml) |
 | IDEAS #27 (the internal disk, load profiles) | the disk test and the start-up profiles are measured ([GAMEOS-HDD.md](../GAMEOS-HDD.md), [PROFILING.md](../PROFILING.md)); left: [SSD root against USB root](smoothness.md#ssd-root-against-usb-root), [Start-up and warm-up after the disk](smoothness.md#start-up-and-warm-up-after-the-disk) |

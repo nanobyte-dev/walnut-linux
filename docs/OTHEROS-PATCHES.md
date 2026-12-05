@@ -2,7 +2,7 @@
 
 On 2026-10-18 we surveyed every PS3 kernel patch we could find outside our tree (glevand's OtherOS++ work, Geoff Levand's queue, T2 SDE, Gentoo, mainline after 6.12, unmerged postings to linuxppc-dev) and checked which ones our 6.12.111 kernel lacks and which are safe to carry. We ported 13 of them as `packages/patched/kernel/linux/patches/local/0020`-`0032`, and the user decided on the risky ones already in our series (four dropped, one switched off). Every candidate has a decision; the few things worth knowing for later are at the end ([Left open](#left-open)). The list of unported hardware ideas is in [backlog/hardware.md](backlog/hardware.md).
 
-Risk classes follow the safety rules in [CLAUDE.md](../CLAUDE.md):
+Risk classes follow the safety rules in [RULES.md](RULES.md#ps3-safety):
 
 - **SAFE**: read-only or a plain software fix. No hypervisor, flash or SYSCON state changes.
 - **CAREFUL**: changes hardware or hypervisor state at run time only (gone after a power cycle).

@@ -4,13 +4,15 @@ Everything we know about running Linux on our PS3, sorted by how sure it is: mea
 top level, research (read or reasoned, not measured on our console) in `research/`, untried ideas
 in `backlog/`, games in `games/`, and the superseded originals in `archive/`. Start with
 [PLAN.md](PLAN.md) for where things stand, then [games/README.md](games/README.md) for how each
-game plays. The project's rules, safety rules first, are in [CLAUDE.md](../CLAUDE.md); the repo
+game plays. The project's rules, safety rules first, are in [RULES.md](RULES.md); the repo
 layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 
-## The plan and the test log
+## The rules, the plan and the test log
 
 | Doc | What it is for |
 |---|---|
+| [RULES.md](RULES.md) | The rules everyone follows, each with its reason: PS3 safety, measuring, packaging, design, commits and the repository |
+| [AGENTS.md](../AGENTS.md) | What an AI agent working here follows on top of RULES.md: git, the shell, the PS3, security review |
 | [PLAN.md](PLAN.md) | The goal, where we are, the user's open decisions (D1-D14) and the five stages of work with their item numbers |
 | [TESTS.md](TESTS.md) | The PS3 test queue and the log of every batch that ran, with its results commit |
 | [VALIDATION.md](VALIDATION.md) | The stability patches: the fix ladder (each fix one rung at a time, the tests at every rung; host, then the PS3's Mesa and kernel sessions) and the safety steps of every session |
@@ -39,7 +41,8 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [PACKAGING.md](PACKAGING.md) | The base system and toolchain, how our software becomes Debian packages, the apt repository, deploys |
 | [GAMEDB.md](GAMEDB.md) | Walnut Games: the games database (walnut.nanobyte.dev/gamedb/) and the launcher app, how games are tested, scored and given medals |
 | [PACKAGING.md#game-data](PACKAGING.md#game-data) | Game data import: `walnut-data import`, the app's "Add game files...", the helper and its manifest (the app side in [GAMEDB.md](GAMEDB.md), the `[data_setup]` keys in [gamedb/README.md](../gamedb/README.md)) |
-| [SECURITY-REVIEW.md](SECURITY-REVIEW.md) | The checklist for the security review of a change to the kernel, drivers, Mesa, root code, installer, CI or the server (generic; findings stay private) |
+| [SECURITY-REVIEW.md](SECURITY-REVIEW.md) | The checklist a reviewer uses for a change to the kernel, drivers, Mesa, root code, installer, CI or the server (generic; findings about open holes stay private) |
+| [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CODE_OF_CONDUCT](../CODE_OF_CONDUCT.md) | How to send a change or a GameDB session and the terms, how to report a vulnerability privately, and the Contributor Covenant |
 | [WALNUT-SERVER.md](WALNUT-SERVER.md) | walnut.nanobyte.dev's containers, and why concurrent uploads, publishes and ccache writes can't break anything |
 | [release/ALPHA.md](release/ALPHA.md) | Walnut 0.1-alpha, the first public release: plan, milestones M0-M9, the review's blockers, cuts, verification |
 | [release/TESTING-0.1.md](release/TESTING-0.1.md) | Testing the nightlies before 0.1.0: feedback from the PS3 and what was done about each |
@@ -130,12 +133,12 @@ file is in `archive/` under its old name, and its first line names its successor
 
 The console and its firmware
 
-- **GameOS, XMB**: Sony's own operating system and its menu. It stays the default boot OS (CLAUDE.md).
+- **GameOS, XMB**: Sony's own operating system and its menu. It stays the default boot OS ([RULES.md](RULES.md#gameos-stays-the-default-boot-os)).
 - **OtherOS++**: the custom-firmware feature that boots a second OS with GameOS-level access to the hardware, including the RSX. We run it on Evilnat 4.92 CFW.
 - **Petitboot**: the boot loader OtherOS++ starts. It reads `kboot.conf` and kexecs our kernel. The OtherOS boot flag, set from the XMB, is the only way into it.
 - **webMAN**: webMAN MOD, a GameOS plugin with a web interface (http://192.0.2.76/), FTP and fan control. Its fan control dies when Linux boots.
 - **lv1**: the PS3's hypervisor. Linux runs as a guest (an **LPAR**, logical partition) and reaches the hardware through lv1 hypercalls.
-- **SYSCON**: the system controller chip (power, fan, thermal sensors). Writes to it are forbidden apart from the fan policy (CLAUDE.md).
+- **SYSCON**: the system controller chip (power, fan, thermal sensors). Writes to it are forbidden apart from the fan policy ([RULES.md](RULES.md#fan-policy-from-linux-and-no-other-syscon-writes)).
 - **System Manager**: the lv1 service Linux talks to for power, temperatures and the fan policy (`ps3-sys-manager.c`).
 - **NOR**: the 16 MB NOR flash of our CECH-20xx Slim, which holds the firmware. A dump of it is in `backups/` (private).
 - **dev_hdd0, dev_hdd1**: GameOS's names for its disk regions: dev_hdd0 is the big UFS2 file system (games, saves), dev_hdd1 a 2 GB FAT32 cache.

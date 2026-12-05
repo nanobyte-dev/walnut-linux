@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/nanobyte-dev/walnut-linux/discussions
+    about: Ask how something works or suggest a change in GitHub Discussions.
+  - name: Security problem
+    url: https://github.com/nanobyte-dev/walnut-linux/blob/main/SECURITY.md
+    about: Do not open an issue. SECURITY.md explains how to report it privately.

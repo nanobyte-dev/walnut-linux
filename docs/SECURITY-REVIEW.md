@@ -1,10 +1,35 @@
 # Security review checklist
 
-The review a fresh Opus subagent (one that didn't write the change) does at plan time or before the
-commit, for the change types listed in [CLAUDE.md](../CLAUDE.md) "Security review". This is the
-generic checklist; a review's findings go to `~/Documents/walnut/` (private), never into the
-repository. Report each finding with a severity (low, medium, high, critical), the code it is in
-and how to trigger it; high and critical are fixed, or brought to the user, before the change ships.
+This is the list a reviewer works through when a change touches code that runs with more privilege
+than the person using it, or code that decides what gets published. You are probably reading it as the
+reviewer of a pull request, or as the author who wants to check a change before sending it.
+
+## When a change needs this review
+
+Any change to one of these gets a review by a person who did not write it:
+
+- the kernel and the ps3rsx driver, Mesa and any patched system library;
+- root helpers, sudoers rules, maintainer scripts, systemd units, polkit and udev rules;
+- the installer and the update path;
+- the server's code, the publisher, CI workflows, and the privacy guards (the commit check, the pre-push
+  guard, `tools/private_paths.py`, the leak check, `licensed.py`).
+
+The maintainer decides who reviews. For a pull request from outside, that is the maintainer or someone
+the maintainer trusts; the review is part of the approval that GitHub requires before a merge. Do the
+review at plan time if the design is the risky part, or before the change is merged if the code is.
+
+An AI assistant may do an extra pass with the same checklist. It never replaces the person, and a change
+is not approved because an assistant found nothing.
+
+## How to review
+
+Read the diff, then the code around it, then the checklist sections that match what changed. Take
+each finding to the author as a review comment with a severity: low, medium, high or critical. High and
+critical findings are fixed before the change is merged, or the maintainer decides in writing to accept
+them. Do not post details of an unfixed hole in a public comment or issue. If the finding is a
+vulnerability that is already in a released package, report it as [SECURITY.md](../SECURITY.md) describes
+and say so in the review only in general terms. The maintainer keeps review notes in a private place;
+nothing about an open hole goes into this repository.
 
 Start from who controls each input: an unprivileged local user, a game, a package, a network
 peer, an upload. Then read the code as that party.
@@ -94,6 +119,6 @@ peer, an upload. Then read the code as that party.
 - Logs and error messages don't leak private paths, credentials or user data.
 
 ## Reporting
-- One finding per issue: severity, location, the input that triggers it, the effect, and a fix.
+- One finding per comment: severity, location, the input that triggers it, the effect, and a fix.
 - A fix comes with a test that fails without it, when the code can be tested on the host.
 - Re-review the fix when it is more than a few lines.

@@ -6,7 +6,7 @@ The package layout is in [PACKAGING.md](PACKAGING.md), the measured memory budge
 
 ## The rules game mode follows
 
-The user's rules in [CLAUDE.md](../CLAUDE.md) ("Memory trims", 2026-10-17) are the design:
+The maintainer's rule [Memory trims](RULES.md#memory-trims) (2026-10-17) is the design:
 
 - Trim only what does not hurt quality of life. System services keep working, and so do the things a desktop user expects (wallpaper, applets, services in normal use).
 - The memory comes from game mode. While a game runs, the rest gets out of the way (unloaded, frozen, paused) and comes back after, instead of being disabled for good. Careful work, nothing risky shipped untested.
@@ -221,7 +221,7 @@ Open items from the desktop plans, moved to [backlog/platform.md](backlog/platfo
 ## History
 
 - 2026-10-14: LXQt chosen and brought up (`startx /usr/bin/startlxqt`, no Mesa environment variables) with the root on NFS. Memory was the limit, so it moved to IceWM, then on 2026-10-15 to Openbox after the comparison above. The plan, the LXQt package list and its kernel changes are in the archive.
-- 2026-10-17: the rule "memory comes from game mode, not from trimming the desktop" and the first game mode (PLAN, CLAUDE.md "Memory trims").
+- 2026-10-17: the rule "memory comes from game mode, not from trimming the desktop" and the first game mode (PLAN, RULES.md [Memory trims](RULES.md#memory-trims)).
 - 2026-10-18: the menu freeze (0.456), the escape keys (0.458), game prefetch switched off by default (0.474).
 
 Older versions and the dated history: [archive/DESKTOP-PLAN.md](archive/DESKTOP-PLAN.md), [archive/PERF.md](archive/PERF.md).

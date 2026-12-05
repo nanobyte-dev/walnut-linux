@@ -510,7 +510,7 @@ publish:
 	DRY_RUN=$(DRY_RUN) DEBIAN_INDEX_URL=$(DEBIAN_MIRROR)/dists/$(DEBIAN_SUITE) BUILDER_TAG=$(BUILDER_TAG) \
 		apt-repo/licensed-publish.sh $(DEBS)
 
-# Disk use of build/ (on /home, nearly full) and what may be deleted (CLAUDE.md: everything but
+# Disk use of build/ (on /home, nearly full) and what may be deleted (AGENTS.md "The shell": everything but
 # patch work trees with unexported commits)
 du:
 	@df -h $(BUILD) | tail -1; du -sh $(BUILD)/* 2>/dev/null | sort -rh | head -25

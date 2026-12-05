@@ -147,7 +147,7 @@ Rank 36. The games' sound without ALSA's pulse plugin and the PulseAudio server.
 **Why.** Every game maps libpulse, libpulsecommon and its codecs (libsndfile, FLAC, opus, vorbis,
 mpg123) and dbus/systemd through ALSA's pulse plugin: 0.5-3.1 MB of RSS per game (mostly shared
 clean pages), a "threaded-ml" thread in the OpenAL games, and a pulse server outside the game. The
-desktop keeps its sound (CLAUDE.md "Memory trims"): this would be a game-mode or per-game setting.
+desktop keeps its sound ([RULES.md](../RULES.md#memory-trims) "Memory trims"): this would be a game-mode or per-game setting.
 
 - **Payoff:** 0.5-3 MB per game plus the server. **Effort:** M.
 - **Risk:** underruns (measure them). **Needs:** PS3. **Status:** never tried.

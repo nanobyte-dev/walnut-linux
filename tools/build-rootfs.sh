@@ -34,7 +34,7 @@ mmdebstrap --mode=root --format=tar --arch=ppc64 --variant=minbase \
 	"$DEBIAN_SUITE" "$OUT/base.tar.tmp" "$DEBIAN_MIRROR"
 chown -R "$OWNER" "$CACHE"
 
-# The previous layer is kept as one backup (ephemeral otherwise: CLAUDE.md)
+# The previous layer is kept as one backup (ephemeral otherwise: AGENTS.md "The shell")
 [ ! -e "$OUT/base.tar" ] || mv "$OUT/base.tar" "$OUT/base.prev.tar"
 mv "$OUT/base.tar.tmp" "$OUT/base.tar"
 chown "$OWNER" "$OUT" "$OUT/base.tar"	# the directory too: on a fresh tree this made it, as root

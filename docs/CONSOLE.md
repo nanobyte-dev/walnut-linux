@@ -1,6 +1,6 @@
 # The console and how we work with it
 
-This page describes the one PS3 we use: its model, firmware, disk and the tools around it. It also covers how a test session runs, what goes wrong in practice, which backups we hold and how we would recover. Read it before a session that touches the PS3. The hard safety rules are in [CLAUDE.md](../CLAUDE.md) and stay the authority; this page summarizes them and never loosens them.
+This page describes the one PS3 we use: its model, firmware, disk and the tools around it. It also covers how a test session runs, what goes wrong in practice, which backups we hold and how we would recover. Read it before a session that touches the PS3. The hard safety rules are in [RULES.md](RULES.md#ps3-safety) and stay the authority; this page summarizes them and never loosens them.
 
 Related pages: [THERMAL.md](THERMAL.md) for temperatures and the fan, [GAMEOS-HDD.md](GAMEOS-HDD.md) for the internal disk, [TESTS.md](TESTS.md) for what is scheduled, [research/FLASH-SYSCON.md](research/FLASH-SYSCON.md) for what writing flash or SYSCON would unlock. Terms are in the [glossary](README.md#glossary).
 
@@ -55,7 +55,7 @@ On 2026-10-15 the kernel logged `os_area_queue_work_handler: Could not update FL
 4. Every reboot from Linux lands in GameOS, so a reboot ends the session unless the user sets the flag again.
 5. At the end of each session the flag goes back to GameOS.
 
-The rules behind this, summarized from [CLAUDE.md](../CLAUDE.md): no permanent alterations beyond installing Linux (OtherOS++, Petitboot, the HDD region); never leave the console in a state it cannot recover from, and back up the NAND/NOR flash and verify the dump before anything touches flash; GameOS stays the default boot OS (the flag may be OtherOS temporarily and goes back every session); no SYSCON writes except the fan-policy service in [THERMAL.md](THERMAL.md), no eFuse or flash patches beyond the documented install; hardware mods only if asked; keep Linux sessions supervised and stop on any "PS3 Thermal Alert"; when unsure whether a step is reversible, stop and ask. Fan policy from Linux is allowed only as CLAUDE.md describes it.
+The rules behind this, summarized from [RULES.md](RULES.md#ps3-safety): no permanent alterations beyond installing Linux (OtherOS++, Petitboot, the HDD region); never leave the console in a state it cannot recover from, and back up the NAND/NOR flash and verify the dump before anything touches flash; GameOS stays the default boot OS (the flag may be OtherOS temporarily and goes back every session); no SYSCON writes except the fan-policy service in [THERMAL.md](THERMAL.md), no eFuse or flash patches beyond the documented install; hardware mods only if asked; keep Linux sessions supervised and stop on any "PS3 Thermal Alert"; when unsure whether a step is reversible, stop and ask. Fan policy from Linux is allowed only as [RULES.md](RULES.md#fan-policy-from-linux-and-no-other-syscon-writes) describes it.
 
 **Deploying.** `make <pkg>-deb`, then `make deploy PKGS="..."`. Kernels go with `make deploy KERNELS=1 PKGS="linux-image-ps3 ps3rsx-modules-ps3"` and install next to the running one. `DRY_RUN=1` shows what would change. ps3rsx can be reloaded only with X stopped (`systemctl stop getty@tty1`, then start it again) and, with VRAM swap on, after `swapoff /dev/ps3vswap0`.
 
@@ -126,7 +126,7 @@ Softer recovery levels, mildest first: drop a boot parameter or power-cycle; the
 
 No persistent write is planned. If the user ever asks for one, all of this comes first:
 
-1. The user has asked for this specific write, and has changed CLAUDE.md's safety rules to allow it. Agents do not decide this.
+1. The maintainer has asked for this specific write, and has changed the [PS3 safety rules](RULES.md#ps3-safety) to allow it. Agents do not decide this.
 2. A fresh NOR dump taken after the last PUP install; PyPS3checker with 0 dangers; a second dump `cmp` equal; the active ROS bank recorded; SHA-256 recorded; three encrypted copies, one off the PC.
 3. For SYSCON writes: a full SYSCON EEPROM dump over UART, read twice and compared; the factory thermal config from psdevwiki (CRC32 8752BF08) checked against our own block.
 4. The recovery tool for that class tested by reading first: the flasher reads the NOR and matches the software dump; the UART authenticates and reads back known bytes.

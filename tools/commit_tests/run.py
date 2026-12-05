@@ -13,7 +13,7 @@
 Why two hooks: git runs pre-commit before the message exists and commit-msg after (with the index the
 commit will have), so the checks run in commit-msg, where a `Commit-Tests-Skip: <check>: <reason>`
 line can be read; pre-commit keeps the one refusal that needs no message. Both hooks are skipped by
---no-verify, which agents never use (CLAUDE.md). What the checks are: core.py and checks/*.py.
+--no-verify, which agents never use (docs/RULES.md "Never bypass a hook"). What the checks are: core.py and checks/*.py.
 """
 import argparse
 import re
@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 import core  # noqa: E402
 
 REPO = HERE.parent.parent
-# attribution lines git must never keep (CLAUDE.md): an AI co-author, a session link, a generated-by line
+# attribution lines git must never keep (docs/RULES.md "The message"): an AI co-author, a session link, a generated-by line
 TRAILER_RE = re.compile(
     r"^[ \t]*(Co-Authored-By:.*\b(claude|anthropic|openai|chatgpt|gpt-?\d|gemini|copilot|codex|opus|sonnet|haiku|fable)\b.*"
     r"|Claude-Session:.*|.*Generated with \[Claude Code\].*)$", re.I)
@@ -115,7 +115,7 @@ def main(argv=None):
             msg, n = strip_trailers(msg)
             if n:
                 Path(a.msgfile).write_text(msg, encoding="utf-8")
-                print("commit-tests: commit-msg: removed %d AI attribution line(s) from the message (CLAUDE.md: no trailers)" % n,
+                print("commit-tests: commit-msg: removed %d AI attribution line(s) from the message (docs/RULES.md: no trailers)" % n,
                       file=sys.stderr)
         else:
             refused = pre_commit(root)

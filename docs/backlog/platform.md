@@ -432,7 +432,7 @@ Rank 66. Five drafts in [docs/upstream/](../upstream/README.md), none sent: [Tee
 (the KISS table size), the Mesa translate LUT, and the two kernel patches (the idle fix, which has
 its with-fix numbers and can drop RFC once rebased, and the sys-manager shutdown poll, which waits
 on the power-path test). Mesa nv30 patches are tested on the Core 2 + 7600 GT box (stock x86
-nouveau, piglit/deqp) before they are sent; that box's setup is the user's (CLAUDE.md).
+nouveau, piglit/deqp) before they are sent; that box's setup is the maintainer's ([RULES.md](../RULES.md#least-new-code)).
 
 - **Effort:** S each. **Needs:** the user sends. **Status:** waiting on decision D10.
 - **Source:** PLAN 5.8.

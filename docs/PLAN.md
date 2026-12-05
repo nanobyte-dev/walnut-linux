@@ -4,7 +4,7 @@ This is the plan of record: the goal, where we stand, the decisions waiting for 
 work in five stages in priority order. The infrastructure is done and the work is now making games
 play well; the per-game state is in [games/README.md](games/README.md), the PS3 test queue in
 [TESTS.md](TESTS.md), and everything not yet tried in [backlog/README.md](backlog/README.md).
-The hard safety rules are in [CLAUDE.md](../CLAUDE.md); nothing here overrides them.
+The hard safety rules are in [RULES.md](RULES.md#ps3-safety); nothing here overrides them.
 
 ## Goal
 
@@ -169,7 +169,7 @@ the backlog. Moved to their games: 3.7 ([OpenArena](../gamedb/games/openarena/)'
 | 3.6 | Sound straight to ALSA, without the pulse plugin and server | M | [backlog/memory.md](backlog/memory.md) |
 | 3.9 | Smaller ideas: cheaper Mesa 0028/0031, ADPCM sound effects in [ioquake3](../gamedb/engines/ioquake3/), half-float vertex data, shader IR dropped after linking, OpenAL Soft's b16/f44 | S-M each | [backlog/README.md](backlog/README.md) |
 | 3.11 | Kernel stat options (PSI, delay accounting, schedstats) and a debugfs `ps3rsx_stats`, each with its RAM cost | S-M | [backlog/smoothness.md](backlog/smoothness.md) |
-| 3.12 | Later: vertex texture fetch, derivatives, instancing, video decoding on the SPEs (parked by CLAUDE.md); SPU meshing is a [Luanti](../gamedb/games/luanti/) and a ClassiCube item | L | [backlog/spu.md](backlog/spu.md), [backlog/graphics.md](backlog/graphics.md) |
+| 3.12 | Later: vertex texture fetch, derivatives, instancing, video decoding on the SPEs (parked, see [backlog/README.md](backlog/README.md)); SPU meshing is a [Luanti](../gamedb/games/luanti/) and a ClassiCube item | L | [backlog/spu.md](backlog/spu.md), [backlog/graphics.md](backlog/graphics.md) |
 
 ### Stage 4: hardware, safety and platform
 
@@ -201,7 +201,7 @@ Everything meant for other users. Nothing here is published without the user's O
 | # | Item | Status | Where |
 |---|---|---|---|
 | 5.1 | Stable publish of the release, then a written release process | done: Walnut 0.1.0 went to stable on 2026-10-23 through CI (the release process is in [release/ALPHA.md](release/ALPHA.md) and [PACKAGING.md](PACKAGING.md)) | [release/ALPHA.md](release/ALPHA.md) |
-| 5.2 | A repository for others: a public host, signing and a published key, mirrors; licensed data only for the owner | done: walnut.nanobyte.dev (2026-10-21; signed suites built by CI, the licensed suite password-protected, published from the PC); the LAN repository on tibi-server retired 2026-10-26; mirrors not done | [backlog/platform.md](backlog/platform.md) |
+| 5.2 | A repository for others: a public host, signing and a published key, mirrors; licensed data only for the owner | done: walnut.nanobyte.dev (2026-10-21; signed suites built by CI, the licensed suite password-protected, published from the PC); the old LAN repository retired 2026-10-26; mirrors not done | [backlog/platform.md](backlog/platform.md) |
 | 5.3 | The installer (GameOS app design), `make iso`, `make disk-image`, first-boot assumptions | designed, not built | [backlog/platform.md](backlog/platform.md), [GAMEOS-HDD.md](GAMEOS-HDD.md) |
 | 5.4 | Image rebuild and a reimage of the USB disk | done: the release image is built by CI (`release-image.yml`; 0.1.0 is 981 MB) and this console boots Walnut from dev_hdd1 | [release/ALPHA.md](release/ALPHA.md), [IMAGE-DIFF.md](IMAGE-DIFF.md) |
 | 5.5 | End-user docs: booting through Petitboot (the fan and boot-flag steps), game mode and its keys, which games work, licensed data, OtherOS++ safety | open | [backlog/platform.md](backlog/platform.md) |

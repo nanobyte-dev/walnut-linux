@@ -91,7 +91,7 @@ For repository structure, build directions, and developer workflows:
 - [docs/LAYOUT.md](docs/LAYOUT.md): Source tree layout and `make` commands.
 - [docs/README.md](docs/README.md): Index of design documentation, GPU architecture notes, and test logs.
 - [docs/PACKAGING.md](docs/PACKAGING.md): Debian packaging, the apt repositories, and driver builds.
-- [CLAUDE.md](CLAUDE.md): Project guidelines and constraints.
+- [docs/RULES.md](docs/RULES.md): The rules everyone follows (PS3 safety, measuring, packaging, commits); [AGENTS.md](AGENTS.md) adds the rules for AI agents.
 
 ---
 

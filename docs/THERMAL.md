@@ -2,7 +2,7 @@
 
 This is how Linux on our PS3 reads its temperatures and how it treats the fan. Both are built into the kernel as patches `local/0040` (hwmon temperatures), `local/0041` (a shutdown fix) and `local/0042` (fan policy). Kernel 6.12.111+ps3.433 booted with all three and the temperatures, SYSCON automatic at boot, and full speed and back all worked. Kernel 6.12.115+ps3.1554 (2026-11-16) took the fan from full speed back to SYSCON automatic across a reboot, a power-off and a kernel panic. A fixed floor and the rest of 0041's power-off paths are not tested yet: the steps are in [PS3 checks still to run](#ps3-checks-still-to-run).
 
-Terms such as SYSCON, System Manager and LPAR are in the [glossary](README.md#glossary). Safety rules for the fan are in [CLAUDE.md](../CLAUDE.md); this page does not change them.
+Terms such as SYSCON, System Manager and LPAR are in the [glossary](README.md#glossary). Safety rules for the fan are in [RULES.md](RULES.md#the-fan-before-linux-boots); this page does not change them.
 
 ## Where the temperatures come from
 
@@ -92,7 +92,7 @@ Each temperature read is one SM request. At one read per zone per second that is
 
 ## The fan driver (local/0042)
 
-CLAUDE.md allows the fan policy from Linux with these limits: only through the System Manager's fan-policy service, runtime only; SYSCON automatic at boot and on every exit path; manual only as a fixed floor at or above a safe duty, with no control loop that needs the PPE to react in time; other SYSCON writes stay forbidden. `local/0042` builds exactly that, under the same option (`CONFIG_PS3_SYS_MANAGER_HWMON`), on the same hwmon device and the same one-request-at-a-time machinery as the temperatures.
+[RULES.md](RULES.md#fan-policy-from-linux-and-no-other-syscon-writes) allows the fan policy from Linux with these limits: only through the System Manager's fan-policy service, runtime only; SYSCON automatic at boot and on every exit path; manual only as a fixed floor at or above a safe duty, with no control loop that needs the PPE to react in time; other SYSCON writes stay forbidden. `local/0042` builds exactly that, under the same option (`CONFIG_PS3_SYS_MANAGER_HWMON`), on the same hwmon device and the same one-request-at-a-time machinery as the temperatures.
 
 **What is sent.** Two new messages, both of the FAN_POLICY service. They change SYSCON's runtime policy and not its EEPROM, so the fan tables stay as they are. The set is 24 bytes, byte for byte what ps3vuart-tools sends (it matches syscall 389 and webMAN's `(0, 2, duty)` and `(0, 1, 0)`). The get is 20 bytes with no public source (see above). Policy 0 is full speed (duty 0), 1 SYSCON automatic (duty 0), 2 manual with a duty.
 
@@ -116,7 +116,7 @@ The lockless sends use `ps3_vuart_write_atomic()` (new, in `ps3-vuart.c`): a try
 
 **Errors fall back to SYSCON.** A full or manual set that fails to go out, or that the confirmed get reads back wrong, is followed by automatic. A REQUEST_ERROR to a set (the SM refusing fan rights to this LPAR) leaves only automatic allowed for the rest of the boot (full and manual writes return `-EIO`). Automatic is still sent on the exit paths, since an earlier setting may have taken. If automatic itself is refused, the exit paths stop sending it. The temperatures keep working. A REQUEST_ERROR or three unanswered gets turn off only the reads (the get's bytes are a guess; the set's are not). A thermal alert event hands a manual duty back to SYSCON, and manual is refused (`-EBUSY`) until every zone has cleared. That is an event, not a loop: SYSCON sends it at its own trip points. Every set checks the duty range again just before it is written.
 
-**The safe minimum duty is 0x99 (60%).** A manual duty is fixed: SYSCON's curve is off while it is in force and nothing follows the load. So it has to be safe for a game at full load, not just above the idle point of the curve. 60% is the fixed speed CLAUDE.md already accepts for a Linux session, and about twice what SYSCON's own curve on a CECH-20xx reaches up to about 70 C (0x33-0x4a, 20-29%; psdevwiki Thermal, measured with IRISMAN). The upper clamp, 0xf4 (95%), is webMAN's; full speed is policy 0. Every duty written (module parameter or sysfs) is clamped into 0x99-0xf4 and the clamp is logged. SYSCON's "minimum" fan mode (fanconmode 3, possibly a true floor under the curve) is not reachable through this service and is not used.
+**The safe minimum duty is 0x99 (60%).** A manual duty is fixed: SYSCON's curve is off while it is in force and nothing follows the load. So it has to be safe for a game at full load, not just above the idle point of the curve. 60% is the fixed speed [RULES.md](RULES.md#the-fan-before-linux-boots) already accepts for a Linux session, and about twice what SYSCON's own curve on a CECH-20xx reaches up to about 70 C (0x33-0x4a, 20-29%; psdevwiki Thermal, measured with IRISMAN). The upper clamp, 0xf4 (95%), is webMAN's; full speed is policy 0. Every duty written (module parameter or sysfs) is clamped into 0x99-0xf4 and the clamp is logged. SYSCON's "minimum" fan mode (fanconmode 3, possibly a true floor under the curve) is not reachable through this service and is not used.
 
 **Module parameters** (`ps3_sys_manager.` on the kernel command line):
 
@@ -155,7 +155,7 @@ This section is the research that led to the design above.
 - webMAN restores SYSCON mode only when fan control is turned off, on uninstall or on one quit URL, not on shutdown or reboot, and the common experience is that a console without webMAN loaded runs on SYSCON again after a power cycle.
 - One unverified user report says a manual speed survived a standby (SYSCON stays powered in standby), which fits a RAM setting that only a full power loss resets.
 
-So the setting is most likely runtime-only, lost when SYSCON loses power. We infer, without documentation, that SYSCON stays powered while the mains is on, so a standby, a reboot or a GameOS-to-Linux switch would not reset it either. That is why CLAUDE.md requires webMAN's fan to be in SYSCON mode or at 60% or more before Linux starts: a manual duty webMAN set in GameOS stays in force under Linux.
+So the setting is most likely runtime-only, lost when SYSCON loses power. We infer, without documentation, that SYSCON stays powered while the mains is on, so a standby, a reboot or a GameOS-to-Linux switch would not reset it either. That is why [RULES.md](RULES.md#the-fan-before-linux-boots) requires webMAN's fan to be in SYSCON mode or at 60% or more before Linux starts: a manual duty webMAN set in GameOS stays in force under Linux.
 
 **Failure modes.**
 

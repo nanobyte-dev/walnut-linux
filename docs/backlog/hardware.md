@@ -79,7 +79,7 @@ which "Rebug Tools" patches Evilnat's lv1 has baked in, and what `gpu-4kb-iopage
 
 ## Out of scope under the safety rules
 
-Not ranked. CLAUDE.md's hard constraints rule these out (no permanent alterations beyond installing
+Not ranked. The [PS3 safety rules](../RULES.md#ps3-safety) rule these out (no permanent alterations beyond installing
 Linux, nothing unrecoverable, no SYSCON writes beyond the fan policy, no fuse or flash patches,
 hardware mods only if explicitly asked). They are listed so nobody re-proposes them by accident.
 
@@ -91,7 +91,7 @@ hardware mods only if explicitly asked). They are listed so nobody re-proposes t
 | Writes to bootldr, eEID, metldr, cISD/cCSD or cvtrm; another console's NOR image or a "rebuilt" one; BadWDSD/qCFW on this model; eFuse or Cell-key experiments | never, whatever the payoff |
 | Loading `ps3flash`, `ps3physmem` or `ps3_lv1call` write paths in a normal session | `PS3_FLASH`, `PS3_NOR_FLASH`, `REPOSITORY_WRITE` and `ENCDEC` stay built out; lv1call and the dispatcher manager stay off while ps3rsx runs |
 | Recovery hardware: a NOR flasher (Teensy++ 2.0 with NORway, or an E3 clip) and a 3.3 V UART on the SYSCON pads | a hardware mod: only when the user asks (decision D11). It is the prerequisite for every flash or SYSCON write, and FLASH-SYSCON.md says to buy it and prove it by a read before any write is ever wanted |
-| The power-control rig | a hardware mod, and a side project CLAUDE.md parks |
+| The power-control rig | a hardware mod, and a parked side project |
 | Reading the SYSCON EEPROM from Linux (`ps3dm_scm /dev/ps3dmproxy`) | needs the dispatcher-manager patch and tools we don't build; xai_plugin reads the same from the XMB |
 
 Older versions and the dated history: [archive/FLASH-SYSCON.md](../archive/FLASH-SYSCON.md),
