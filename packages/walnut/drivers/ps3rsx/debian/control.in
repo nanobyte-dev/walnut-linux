@@ -1,7 +1,7 @@
 Source: ps3rsx
 Section: kernel
 Priority: optional
-Maintainer: Tiberiu Chibici <chibicitiberiu@gmail.com>
+Maintainer: Walnut <admin@nanobyte.dev>
 Build-Depends: debhelper-compat (= 13), linux-headers-@KERNEL_RELEASE@
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

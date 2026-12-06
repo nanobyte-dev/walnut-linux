@@ -1,7 +1,7 @@
 Source: tk-html3
 Section: interpreters
 Priority: optional
-Maintainer: Tiberiu Chibici <chibicitiberiu@gmail.com>
+Maintainer: Walnut <admin@nanobyte.dev>
 Build-Depends: debhelper-compat (= 13), tcl-dev, tk-dev, tcl, libx11-dev
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

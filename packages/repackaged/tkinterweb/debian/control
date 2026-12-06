@@ -1,7 +1,7 @@
 Source: tkinterweb
 Section: python
 Priority: optional
-Maintainer: Tiberiu Chibici <chibicitiberiu@gmail.com>
+Maintainer: Walnut <admin@nanobyte.dev>
 Build-Depends: debhelper-compat (= 13), dh-python, python3-all, python3-setuptools, python3-tk <!nocheck>
 Standards-Version: 4.7.2
 Rules-Requires-Root: no

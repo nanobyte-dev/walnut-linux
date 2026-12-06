@@ -3,7 +3,7 @@ Source: devilutionx
 # (Sustainable Use License 1.0, non-commercial) is said in the description, README.Debian and copyright.
 Section: games
 Priority: optional
-Maintainer: Tiberiu Chibici <chibicitiberiu@gmail.com>
+Maintainer: Walnut <admin@nanobyte.dev>
 Build-Depends:
  cmake,
  debhelper-compat (= 13),

@@ -9,7 +9,7 @@ set -euo pipefail
 # execute a shifted fragment.
 {
 PKG=$1 N=$2 DATE=$3 HASH=${4:-}
-MAINTAINER_EMAIL="chibicitiberiu@gmail.com" MAINTAINER_NAME="Tiberiu Chibici"
+MAINTAINER_EMAIL="admin@nanobyte.dev" MAINTAINER_NAME="Walnut"
 dch_in() {	# dch_in TREE DCH_ARGS...: a changelog entry in TREE by the project's maintainer
 	local t=$1; shift
 	(cd "$t" && DEBEMAIL=$MAINTAINER_EMAIL DEBFULLNAME=$MAINTAINER_NAME dch "$@" 2>/dev/null)

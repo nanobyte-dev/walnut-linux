@@ -1,7 +1,7 @@
 Source: openrct2
 Section: games
 Priority: optional
-Maintainer: Tiberiu Chibici <chibicitiberiu@gmail.com>
+Maintainer: Walnut <admin@nanobyte.dev>
 Build-Depends:
  cmake,
  debhelper-compat (= 13),
