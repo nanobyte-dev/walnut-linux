@@ -185,7 +185,7 @@ GameOS (the XMB) is what the console starts by default, and Walnut is the except
   doesn't start Walnut by itself. It highlights the entry you picked last. A countdown only exists if
   you set a timeout in Petitboot.
 
-<!-- held: ps3-boot-game-os is checked once by the maintainer before this is published -->
+<!-- held until the maintainer has checked ps3-boot-game-os once on the console:
 **From Petitboot back to the XMB.** If you are in Petitboot and don't want to start Linux, open
 Petitboot's shell (the menu item that exits to a shell) and run:
 
@@ -197,7 +197,7 @@ The console restarts into GameOS.
 
 If Linux itself won't start and the screen stays stuck, turn the console off by holding the power button;
 the next start is GameOS.
-<!-- /held -->
+-->
 
 You're ready when you know which XMB item starts Petitboot, and that a reboot from Linux returns to
 GameOS.

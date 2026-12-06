@@ -64,10 +64,10 @@ GameOS (the XMB) is the console's default system. Walnut starts only when you as
 4. If Linux doesn't start, turn the console off by holding the power button and use the recovery steps
    in [Recovery via Petitboot](#recovery-via-petitboot).
 
-<!-- held: ps3-boot-game-os is checked once by the maintainer before this is published -->
+<!-- held until the maintainer has checked ps3-boot-game-os once on the console:
 To get from Petitboot to the XMB without starting Linux, see [Before you
 start](BEFORE-YOU-START.md#6-switching-between-gameos-and-walnut).
-<!-- /held -->
+-->
 
 ---
 
@@ -205,7 +205,7 @@ When Walnut Linux boots for the first time, it automatically launches the `walnu
 
 Make sure your USB keyboard is connected, then follow the screens. Each one after the first has a **Back** button that returns to the one before.
 
-1. **Keyboard**: pick your keyboard's layout (English US or UK, German, French, Spanish, Italian, or any other from "Another layout..."). <!-- held: console-setup's boot cost (docs/TESTS.md) -->The screen switches to it at once, so you type your password the same way here and on the desktop.<!-- /held -->
+1. **Keyboard**: pick your keyboard's layout (English US or UK, German, French, Spanish, Italian, or any other from "Another layout..."). Until the desktop starts, the keys still type the US layout (the setup says so), so pick a password whose keys are in the same place on both layouts (for a German keyboard, no `y`, `z` or symbols), or change it on the desktop afterwards with `passwd`. <!-- held until console-setup's boot cost is measured (docs/TESTS.md), replacing the sentence before: The screen switches to it at once, so you type your password the same way here and on the desktop. -->
 2. **Your account**: a user name (2 to 32 characters: lowercase letters, digits, `-` and `_`, starting with a letter), then the password twice. This user can run commands as administrator (`sudo`) and use the graphics, sound and controllers.
 3. **Computer name**: the console's name on your network (default `walnut`).
 4. **Time zone**: your region, then the city in your time zone, or UTC (the default).
