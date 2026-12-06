@@ -28,12 +28,19 @@ if [ "$PROFILE" = "public" ]; then
 	chroot "$R" passwd -l root
 	# DNS and the wired port: NetworkManager (ps3-system's 00-ps3.conf)
 	ln -sf /run/NetworkManager/resolv.conf "$R/etc/resolv.conf"
+	# SSH stays off until the first-run setup is asked to turn it on (walnut-firstboot's SSH step): the links
+	# `systemctl disable ssh.service ssh.socket` removes (openssh-server's and ps3-system's postinsts enable the
+	# service when they are first installed). Only links: a real unit file of that name stays.
+	for l in "$R/etc/systemd/system/multi-user.target.wants/ssh.service" "$R/etc/systemd/system/sshd.service" \
+	         "$R/etc/systemd/system/sockets.target.wants/ssh.socket"; do
+		[ ! -L "$l" ] || rm -f "$l"
+	done
 else
 	# Dev profile: the user PS3_USER with key-only SSH login and passwordless sudo (a test box on the
 	# LAN; docs/DEV-SETUP.md explains what each grants); input: games read gamepads (the DualShock 3)
 	# directly from /dev/input through SDL. The name goes into a path and a sudoers line, so it must be a
-	# plain user name, the same rule walnut-firstboot applies (a name with a dot would also make sudo skip
-	# the file).
+	# plain user name (a name with a dot would also make sudo skip the file); walnut-firstboot's rule is
+	# stricter still: a letter first, at least two characters.
 	U=${PS3_USER:-}
 	if ! LC_ALL=C bash -c '[[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]' - "$U"; then
 		echo "!! customize.sh: PS3_USER='$U' is not a user name: set PS3_USER in config.local.mk, or build PROFILE=public" >&2
@@ -69,3 +76,21 @@ fi
 echo "en_US.UTF-8 UTF-8" > "$R/etc/locale.gen"
 chroot "$R" locale-gen
 echo "LANG=en_US.UTF-8" > "$R/etc/default/locale"
+
+# The image's build date, for the first-run setup's clock check (walnut-firstboot: the clock is behind when it is
+# earlier, and the date offered is this one): the newest of the snapshot's date and our packages' own (their
+# changelogs carry their commit's date, and dpkg keeps the files' times), so the same inputs give the same file
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+	newest=$SOURCE_DATE_EPOCH
+	for t in $(stat -L -c %Y "$R"/usr/share/doc/*/changelog*.gz 2>/dev/null || true); do
+		[ "$t" -le "$newest" ] || newest=$t
+	done
+	mkdir -p "$R/etc/walnut"
+	echo "$newest" > "$R/etc/walnut/build-date"
+fi
+
+# console-setup (the setup's keyboard step puts the layout on the text console): the kernel's own console font
+# stays, so no font is loaded at boot and the console looks as before
+if [ -f "$R/etc/default/console-setup" ]; then
+	sed -i -E 's/^(FONTFACE|FONTSIZE|FONT)=.*/\1=""/' "$R/etc/default/console-setup"
+fi

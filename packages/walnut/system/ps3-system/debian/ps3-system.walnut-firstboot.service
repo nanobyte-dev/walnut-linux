@@ -5,6 +5,9 @@ ConditionPathExists=!/var/lib/walnut/firstboot-done
 # condition above skips the wizard, and then tty1 (the desktop's autologin) never starts.
 Before=getty@tty1.service
 After=plymouth-quit.service
+# console-setup's own setup of the console first: run beside the wizard, its first-boot setupcon could load the
+# old keymap after the wizard's keyboard step switched it
+After=keyboard-setup.service console-setup.service
 
 [Service]
 Type=oneshot

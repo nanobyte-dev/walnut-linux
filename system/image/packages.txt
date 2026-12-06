@@ -23,6 +23,12 @@ procps
 less
 # console tools: chvt (switch VTs from a shell), loadkeys, setfont
 kbd
+# The first-run setup's keyboard step (walnut-firstboot) writes /etc/default/keyboard, which X reads
+# (keyboard-configuration; xserver-xorg-core depends on it already). console-setup would put the layout on the
+# text console at once, so the password is typed on the desktop's layout; it adds 7.5 MiB installed (console-setup
+# and console-setup-linux, snapshot 20261013) and a keymap load at every boot, so it joins this list only after its
+# boot cost is measured on the PS3 (docs/TESTS.md). Until then the setup says the keys stay US until the desktop.
+keyboard-configuration
 nano
 psmisc
 file

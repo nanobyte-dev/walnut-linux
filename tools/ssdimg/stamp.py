@@ -44,6 +44,7 @@ import hashlib
 import io
 import tarfile
 import os
+import posixpath
 import re
 import shutil
 import struct
@@ -59,6 +60,9 @@ MIB = 1 << 20
 HEADER_AREA = MIB
 STAMP_LEN = 36
 ZERO_TAIL = bytes(BLOCK - STAMP_LEN)
+# where an install or upload is, for its caller's error message (walnut-install): None before the image's
+# upload starts, "image" while it streams, "files" from then on (the boot files and the manifest), "done"
+STAGE = None
 
 
 def stamp(uid, offset):
@@ -126,11 +130,45 @@ def get_uuid(s):
     return uuidlib.UUID(s) if s else uuidlib.uuid4()
 
 
+def clean(text, limit=200):
+    """what a server said, fit for a terminal: printable ASCII only (no control characters or escape sequences),
+    at most LIMIT characters"""
+    text = str(text).replace("\r", " ").replace("\n", " ")
+    return "".join(c if " " <= c <= "~" else "?" for c in text)[:limit]
+
+
+REPLY_LINES = 200   # lines of one FTP reply (webMAN's longest: a few)
+
+
+def limit_replies(ftp):
+    """FTP (an ftplib.FTP) reading no reply of more than REPLY_LINES lines, and returned. ftplib caps a line's
+    length but joins a reply's continuation lines ('220-...') without end: a server that never ends one would
+    fill this PC's memory"""
+    def getmultiline():
+        line = ftp.getline()
+        if line[3:4] == "-":
+            code, lines = line[:3], [line]
+            while True:
+                if len(lines) >= REPLY_LINES:
+                    raise ValueError("The FTP server at this address sent a reply of more than %d lines, more than "
+                                     "webMAN's ever are, so it was not read. Is something other than webMAN MOD "
+                                     "answering there?" % REPLY_LINES)
+                nextline = ftp.getline()
+                lines.append(nextline)
+                if nextline[:3] == code and nextline[3:4] != "-":
+                    break
+            line = "\n".join(lines)
+        return line
+    ftp.getmultiline = getmultiline
+    return ftp
+
+
 def human(n):
     return "%.2f GiB" % (n / (1 << 30)) if n >= 1 << 30 else "%.1f MiB" % (n / MIB)
 
 
 def upload(a):
+    global STAGE
     size = parse_size(a.size)
     uid = get_uuid(a.uuid)
     path = a.path
@@ -138,9 +176,9 @@ def upload(a):
     if not name or not d.startswith("/dev_hdd0/"):
         sys.exit("!! --path %s: a file under /dev_hdd0/ (GameOS's internal disk)" % path)
     print(">> image %s, %s (%d bytes), uuid %s" % (path, human(size), size, uid))
-    ftp = ftplib.FTP()
+    ftp = limit_replies(ftplib.FTP())
     ftp.connect(a.host, a.port, timeout=60)
-    print(">> connected: %s" % ftp.getwelcome())
+    print(">> connected: %s" % clean(ftp.getwelcome()))
     ftp.login(a.user, a.password)
     ftp.voidcmd("TYPE I")
     try:   # webMAN answers SIZE for an existing file; anything else means it isn't there
@@ -174,13 +212,15 @@ def upload(a):
                 human(s.done), human(size), 100 * s.done / size, rate, avg, eta), end="", flush=True)
             last, shown = now, s.done
 
+    STAGE = "image"
     ftp.storbinary("STOR " + name, s, blocksize=256 * 1024, callback=progress)
     dt = time.monotonic() - t0
     print("\n>> sent %d bytes in %.0f s (%.1f MB/s)" % (s.done, dt, s.done / dt / MIB if dt else 0))
     got = ftp.size(path)
     ftp.quit()
     if got != size:
-        sys.exit("!! remote size %s, expected %d: the upload is incomplete" % (got, size))
+        sys.exit("!! The PS3 has %s bytes of the image, %d were sent: the upload is incomplete. Run the same "
+                 "command again with --force added." % (got, size))
     print(">> remote size %d: complete. uuid %s" % (got, uid))
     if getattr(a, "hint", True):  # the test drive's next step; install goes on by itself
         print(">> next, on Linux: ps3-imgmap map /mnt/gameos/hdd0%s" % path[len("/dev_hdd0"):])
@@ -232,6 +272,32 @@ GOOD_PATH = re.compile(r"^/[A-Za-z0-9._+/-]+$")
 # ps3-hdd1-boot's allowlist)
 SAFE_ARGS_MEMBER = "usr/share/ps3-boot/safe.args"
 SAFE_WORD = re.compile(r"[A-Za-z0-9_.,:=/+-]+")
+# kboot.conf's walnut entries (ps3-hdd1-boot's fixed labels) and the comments heading them (stamp.py install's,
+# ps3-hdd1-boot's, prepare's): what install replaces and uninstall removes; every other line is another system's
+WALNUT_LABELS = ("walnut=", "walnut-prev=", "walnut-safe=")
+WALNUT_COMMENTS = ("# Petitboot's menu on dev_hdd1", "# Put the walnut and walnut-safe lines in it",
+                   "# Add the walnut line to it instead")
+
+
+IMAGE_RE = re.compile(r"^/linux/[A-Za-z0-9_+-][A-Za-z0-9._+-]*\.img$")
+IMAGE_RULE = ("--image %s: the image's path on dev_hdd0 is /linux/<name>.img, <name> letters, digits, . _ + - "
+              "and not starting with a dot, nor boot or install (dev_hdd1's shared folders)")
+
+
+def image_ok(image):
+    """an image path every tool takes: a file in dev_hdd0's /linux ending in .img, its name before .img (the state
+    folder's, state_dir) not empty and not starting with a dot (so never . or ..; the initramfs refuses those)"""
+    # boot and install are dev_hdd1's shared folders (/linux/boot holds every system's kernels): an image named after
+    # one would give a state folder that uninstall clears
+    return bool(IMAGE_RE.match(image or "")) and posixpath.basename(image)[:-len(".img")].lower() not in ("boot", "install")
+
+
+def state_dir(image):
+    """the image's state on dev_hdd1 (boot.map, boot.map.sha256, state; the initramfs's $SD): /linux/<name>,
+    <name> the image's file name without .img"""
+    if not image_ok(image):
+        raise ValueError(IMAGE_RULE % image)
+    return "/linux/" + posixpath.basename(image)[:-len(".img")]
 
 
 def manifest(image, uid, size, swap_mib, rootfs, rootfs_size, rootfs_sha, tar_size):
@@ -249,7 +315,7 @@ def scan_rootfs(path):
     with tarfile.open(path, "r:xz") as t:
         for m in t:
             total += 4096 + ((m.size + 4095) // 4096 * 4096 if m.isfile() else 0)
-            if os.path.normpath(m.name).lstrip("/") == SAFE_ARGS_MEMBER:
+            if posixpath.normpath(m.name).lstrip("/") == SAFE_ARGS_MEMBER:   # a tar name is POSIX on every PC
                 safe = (t.extractfile(m).read().decode("utf-8", errors="replace")
                         if m.isfile() and m.size <= 65536 else None)
     return total, safe
@@ -314,8 +380,10 @@ def ftp_put(ftp, data, remote):
     n = len(data) if isinstance(data, bytes) else os.path.getsize(data)
     with f:
         ftp.storbinary("STOR " + name + ".tmp", f, blocksize=256 * 1024)
-    if ftp.size(remote + ".tmp") != n:
-        sys.exit("!! %s.tmp: remote size differs from %d: incomplete" % (remote, n))
+    got = ftp.size(remote + ".tmp")
+    if got != n:
+        sys.exit("!! The PS3 has %s bytes of %s and %d were sent: the upload is incomplete. Run the same command "
+                 "again with --force added." % (got, remote, n))
     try:
         ftp.delete(remote)
     except ftplib.error_perm:
@@ -324,10 +392,22 @@ def ftp_put(ftp, data, remote):
     print(">> %s (%d bytes)" % (remote, n))
 
 
-def ftp_get(ftp, remote):
+GET_LIMIT = 64 << 10   # what ftp_get reads (kboot.conf: a few hundred bytes)
+
+
+def ftp_get(ftp, remote, limit=GET_LIMIT):
+    """a small file's bytes from the PS3, None when it isn't there; nothing past LIMIT bytes is read (a planted
+    file can't fill this PC's memory)"""
     buf = io.BytesIO()
+
+    def take(data):
+        if buf.tell() + len(data) > limit:
+            raise ValueError("%s on the PS3 is bigger than %d KiB, more than Walnut's ever is, so it was not read. Is "
+                             "something other than webMAN MOD answering at this address, or did something replace "
+                             "the file?" % (remote, limit >> 10))
+        buf.write(data)
     try:
-        ftp.retrbinary("RETR " + remote, buf.write)
+        ftp.retrbinary("RETR " + remote, take)
     except ftplib.error_perm:
         return None
     return buf.getvalue()
@@ -355,20 +435,32 @@ def kboot_entries(release, args_file, image, safe_words):
     return "\n".join(lines)
 
 
+def menu_lines(old):
+    """kboot.conf's text OLD (bytes or None) split in two: (the walnut entries, every other line). The walnut
+    entries are the lines with ps3-hdd1-boot's fixed labels (WALNUT_LABELS); the comments heading them
+    (WALNUT_COMMENTS) belong to neither and are dropped; everything else is another system's and is kept as it is"""
+    ours, other = [], []
+    for l in (old or b"").decode(errors="replace").splitlines():
+        if l.startswith(WALNUT_LABELS):
+            ours.append(l)
+        elif not l.startswith(WALNUT_COMMENTS):
+            other.append(l)
+    return ours, other
+
+
 def install_menu(entry, old):
     """dev_hdd1:/kboot.conf for a new install: its walnut and walnut-safe lines (ENTRY), then the old menu's other lines (another
     install's); the old walnut, walnut-prev and walnut-safe lines go (ps3-hdd1-boot's fixed labels: they
     name the previous install's kernels)"""
-    keep = [l for l in (old or b"").decode(errors="replace").splitlines()
-            if not l.startswith(("walnut=", "walnut-prev=", "walnut-safe="))]
+    keep = menu_lines(old)[1]
     return ("\n".join(["# Petitboot's menu on dev_hdd1 (the internal install, stamp.py install)", entry] + keep)
             + "\n").encode()
 
 
 def kboot(a):
     """the release's kboot.conf, for setting up by hand what install does (github-ci/build-release.sh)"""
-    if not GOOD_PATH.match(a.image) or "/../" in a.image or not a.image.endswith(".img"):
-        sys.exit("!! --image %s: an absolute path on dev_hdd0 ending in .img" % a.image)
+    if not image_ok(a.image):
+        sys.exit("!! " + IMAGE_RULE % a.image)
     if not re.match(r"^[A-Za-z0-9._+-]+$", a.release):
         sys.exit("!! --release %s: letters, digits, . _ + -" % a.release)
     sys.stdout.write("# Petitboot's menu on dev_hdd1 (the internal install: the boot files in dev_hdd1:%s,\n"
@@ -387,8 +479,8 @@ def prepare(a):
     size = parse_size(a.size)
     uid = get_uuid(a.uuid)
     image = a.image
-    if not GOOD_PATH.match(image) or "/../" in image or not image.endswith(".img"):
-        sys.exit("!! --image %s: an absolute path on dev_hdd0 ending in .img" % image)
+    if not image_ok(image):
+        sys.exit("!! " + IMAGE_RULE % image)
     if not re.match(r"^[A-Za-z0-9._+-]+$", a.release):
         sys.exit("!! --release %s: letters, digits, . _ + -" % a.release)
     hdd0, hdd1 = os.path.join(a.out, "dev_hdd0"), os.path.join(a.out, "dev_hdd1")
@@ -427,11 +519,12 @@ def prepare(a):
 
 
 def install(a):
+    global STAGE
     size = parse_size(a.size)
     uid = get_uuid(a.uuid)
     image = a.image
-    if not GOOD_PATH.match(image) or "/../" in image or not image.endswith(".img"):
-        sys.exit("!! --image %s: an absolute path on dev_hdd0 ending in .img" % image)
+    if not image_ok(image):
+        sys.exit("!! " + IMAGE_RULE % image)
     if not re.match(r"^[A-Za-z0-9._+-]+$", a.release):
         sys.exit("!! --release %s: letters, digits, . _ + -" % a.release)
     rsize = os.path.getsize(a.rootfs)
@@ -448,12 +541,21 @@ def install(a):
     if not a.skip_image:
         upload(argparse.Namespace(size=a.size, path="/dev_hdd0" + image, host=a.host, port=a.port, user=a.user,
                                   password=a.password, uuid=str(uid), chunk=a.chunk, force=a.force, hint=False))
-    ftp = ftplib.FTP()
+    STAGE = "files"
+    ftp = limit_replies(ftplib.FTP())
     ftp.connect(a.host, a.port, timeout=60)
     ftp.login(a.user, a.password)
     ftp.voidcmd("TYPE I")
     if a.skip_image and ftp.size("/dev_hdd0" + image) != size:
         sys.exit("!! --skip-image: /dev_hdd0%s is not %d bytes" % (image, size))
+    if not a.skip_image:
+        # a new image: the previous one's state goes, so its first boot installs (the initramfs's "install"
+        # branch) and never takes the "finish" one, which the same release uploaded again (the same uuid)
+        # would otherwise get; the old map stays until the new image passed verify, as the initramfs keeps it
+        try:
+            ftp.delete("/dev_hdd1%s/state" % state_dir(image))
+        except ftplib.error_perm:
+            pass
     rootfs = INSTALL_DIR + "/rootfs.tar.xz"
     ftp_put(ftp, a.rootfs, "/dev_hdd1" + rootfs)
     ftp_put(ftp, a.kernel, "/dev_hdd1%s/vmlinux-%s" % (BOOT_DIR, a.release))
@@ -466,13 +568,15 @@ def install(a):
     m = manifest(image, uid, size, a.swap_mib, rootfs, rsize, rsha, tsize)
     ftp_put(ftp, m.encode(), "/dev_hdd1" + INSTALL_DIR + "/install.conf")
     ftp.quit()
+    STAGE = "done"
     print(">> done: set the boot flag to OtherOS and pick 'walnut' in Petitboot; the first boot checks the "
           "whole image, then formats it and unpacks the system")
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
+    sub.required = True   # (add_subparsers(required=) is Python 3.7's; this works on any)
     u = sub.add_parser("upload", help="stream the image to the PS3 over FTP (GameOS, webMAN MOD)")
     u.add_argument("--size", required=True, help="image size in GiB or MiB, e.g. 16G (whole MiB)")
     u.add_argument("--path", default="/dev_hdd0/linux/ssdtest.img")

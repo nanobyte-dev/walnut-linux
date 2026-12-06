@@ -155,25 +155,39 @@ fail() {
 	if grep -q ' /hdd1 ' /proc/mounts; then sync; umount /hdd1; fi
 	[ "$HDD1_RW" = 1 ] && blockdev --setro /dev/ps3dc
 	if [ "$MADE" = 1 ]; then
-		wrote=" GameOS's data was not touched: dev_hdd0 was only read, and since the devices exist only the
- image file's own blocks can have been written (an ext4 journal replay, or the install)."
+		wrote=" GameOS's data was not touched: dev_hdd0 was only read, and since the devices
+ exist only the image file's own blocks can have been written (an ext4 journal
+ replay, or the install)."
 	else
 		wrote=" Nothing was written to dev_hdd0 (it was only read)."
 	fi
 	[ "$HDD1_WROTE" = 1 ] && wrote="$wrote
- On dev_hdd1 only this image's /linux/ files were written (the saved map, the install's state)."
-	[ $STEPS -gt 0 ] && banner failed "At step $STEPN of $STEPS. GameOS is untouched; the details are below."
+ On dev_hdd1 only this image's /linux/ files were written (the saved map, the
+ install's state)."
+	[ $STEPS -gt 0 ] && banner failed "Walnut could not start (at step $STEPN of $STEPS). See below."
+	# The screen: plain words first, for the person at the TV, then what went wrong and the details. The
+	# fixed lines fit 80 columns
 	msg="
-================================================================================
- ps3ssd: the SSD root was NOT started.
+==============================================================================
+ Walnut could not start. GameOS and its games are untouched.
+
+ 1. Write down (or take a photo of) the two lines under 'What went wrong'.
+ 2. Hold the power button until the console turns off.
+ 3. Turned on again, the console starts in GameOS. Set the OtherOS boot
+    flag as usual, then pick walnut-safe in Petitboot.
+    If it stops here again, those lines say what to fix; the install guide
+    (INSTALL.md, 'Recovery via Petitboot') has more.
+
+ What went wrong:
  Failed at: $STEP
  $*
 
+ The details, for a bug report:
+ ps3ssd: the SSD root was NOT started.
 $wrote
  Log: $LOG    Tools: ps3-imgmap-boot, busybox (mount -o ro only!)
- To go back: 'reboot -f' and pick another entry in Petitboot (walnut-prev, or a USB
- install's), or 'poweroff -f'. The boot flag goes back to GameOS at the end of the session.
-================================================================================
+ This shell can also 'reboot -f' (the console starts GameOS) or 'poweroff -f'.
+==============================================================================
 "
 	ttys="tty1"
 	for t in $(cat /sys/class/tty/console/active 2>/dev/null); do
@@ -335,7 +349,7 @@ if [ $KIND = generic ]; then
 	fi
 	if [ -f $H/boot.map ]; then
 		[ "$(sha_of $H/boot.map)" = "$(cut -d' ' -f1 $H/boot.map.sha256 2>/dev/null)" ] ||
-			fail "$SD/boot.map on dev_hdd1 doesn't match its boot.map.sha256 (damaged): restore it from dev_hdd0's mirror"
+			fail "$SD/boot.map on dev_hdd1 doesn't match its boot.map.sha256 (damaged): restore dev_hdd1's /linux/ from a backup (walnut-install repair), or install again"
 		run $TOOL check $H/boot.map
 		grep -qxF "image $IMAGE" $H/boot.map || fail "$SD/boot.map on dev_hdd1 is not for $IMAGE"
 		MAP_UUID=$(sed -n 's/^uuid //p' $H/boot.map)
@@ -385,7 +399,7 @@ if [ $KIND = generic ]; then
 		[ "$ST_KIND" != installing ] ||
 			fail "the install of $IMAGE was interrupted and its install manifest ($IC) is gone: upload the image and the install again"
 	else
-		fail "no saved map for $IMAGE on dev_hdd1 ($SD/boot.map) and no install pending ($IC): restore dev_hdd1's /linux from dev_hdd0's mirror, or install again"
+		fail "no saved map for $IMAGE on dev_hdd1 ($SD/boot.map) and no install pending ($IC): restore dev_hdd1's /linux/ from a backup (walnut-install repair), or install again"
 	fi
 	hdd1_done
 	log "dev_hdd1: $ACTION$([ -n "$ST_KIND" ] && echo " (state: $ST_KIND $ST_UUID)")"

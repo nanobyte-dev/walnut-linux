@@ -1,15 +1,22 @@
 #!/bin/bash
-# walnut-firstboot: first-run setup wizard for Walnut Linux on the PS3.
+# walnut-firstboot: the first-run setup of Walnut on the PS3.
 #
-# Runs on tty1 before getty/autologin on a fresh install when no regular user
-# (UID >= 1000) exists yet. Configures:
-#   - User account & password (added to groups sudo,video,render,audio,input)
-#   - Hostname (default: walnut)
-#   - Timezone (default: UTC)
-#   - SSH server enable/disable (default: off)
-#   - Clock check (warns and offers to set if before image build date)
+# Runs on tty1 before getty and the desktop's autologin, while no regular user (UID 1000..59999) exists yet.
+# Its steps, in this order (each step after the first has a Back button, which returns to the step before; Esc,
+# when whiptail reports it, does the same; on the first step it shows that step again, so the setup never ends with
+# no account to log in with):
+#   1. the keyboard layout: written to /etc/default/keyboard and applied to the text console at once
+#      (console-setup's setupcon), so the password is typed on the layout the desktop will use. X takes the
+#      layout from the same file: xserver-xorg-core's udev rule (64-xorg-xkb.rules) imports it into the
+#      keyboards' udev properties, which Xorg's udev input backend reads (the xkb* ones);
+#   2. the user name; 3. the password, twice; 4. the host name (default walnut);
+#   5. the time zone: a region, then a city (/usr/share/zoneinfo/zone.tab), or UTC;
+#   6. the clock, only when it is behind the image's build date (/etc/walnut/build-date): the date and time
+#      typed in the chosen time zone;
+#   7. SSH (default off).
+# Then it creates the user (groups sudo,video,render,audio,input) and applies the rest.
 #
-# Supports an optional preseed file walnut-setup.conf:
+# An optional setup file, walnut-setup.conf, answers some or all of the steps:
 #   Candidate locations:
 #     - /boot/walnut-setup.conf (boot partition)
 #     - /etc/walnut/walnut-setup.conf
@@ -17,28 +24,34 @@
 #     - /mnt/dev_hdd1/walnut-setup.conf (dev_hdd1 mount)
 #     - /dev/ps3dc (mounted temporarily to check for /walnut-setup.conf)
 #   A setup file on dev_hdd1 (the last three; webMAN's FTP on the LAN can write it) is copied (at most 64 KiB) into a
-#   private directory under /run and shown before it is used: "It would create the admin user ... Press Enter,
-#   or Cross on the controller, to use it. It is ignored after 60 s." (walnut-firstboot-confirm). Ignored, it
-#   changes nothing: the wizard asks for everything as if there were no file. Only a root-owned file on the root file
-#   system (or /boot's, from fstab) is trusted without asking; --preseed PATH is the operator's own choice.
+#   private directory under /run, its values are checked, and what it would do is shown before it is used: every
+#   value that would be applied (the account, that its password comes from the file, SSH on or off, the computer
+#   name, the time zone, the clock) and the steps still asked, then "Press Enter, or Cross on the controller, to use
+#   it. It is ignored after 60 s." (walnut-firstboot-confirm). Ignored, it changes nothing: the setup asks for
+#   everything as if there were no file. When one was used, the last screen says to delete it from dev_hdd1 (the
+#   setup only reads dev_hdd1). Only a root-owned file on the root file system (or /boot's, from fstab) is trusted
+#   without asking; --preseed PATH is the operator's own choice.
 #   Preseed variables:
 #     WALNUT_USER, WALNUT_PASSWORD_HASH (openssl passwd -6; or WALNUT_PASSWORD), WALNUT_HOSTNAME, WALNUT_TIMEZONE,
-#     WALNUT_SSH (yes/no), WALNUT_DATETIME ("YYYY-MM-DD HH:MM:SS")
+#     WALNUT_SSH (yes/no), WALNUT_DATETIME ("YYYY-MM-DD HH:MM[:SS]", in WALNUT_TIMEZONE; used when the clock is
+#     behind the build date)
+#   A value that is not usable is dropped and its step asks for it (a file that answers everything asks nothing,
+#   the keyboard layout included). A password or hash goes only with the same file's own usable user name; a hash
+#   is yescrypt ($y$), SHA-512 ($6$) or SHA-256 ($5$); a date before the image's build date is not used.
 #
-# Once completed (or skipped if a regular user already exists), writes
-# /var/lib/walnut/firstboot-done, updates /etc/default/ps3-desktop with
-# PS3_DESKTOP_USER, runs systemctl daemon-reload and restarts getty on tty1.
+# The account is removed again when the run ends before everything is applied (a failure, a stop, or a power cut:
+# /var/lib/walnut/firstboot-account names it for the next boot), so the setup then runs again in full.
+# Once completed (or skipped if a regular user already exists), writes /var/lib/walnut/firstboot-done, updates
+# /etc/default/ps3-desktop with PS3_DESKTOP_USER, runs systemctl daemon-reload and restarts getty on tty1.
 #
-# Test mode: --dry-run or DRY_RUN=1 skips all system modifications.
+# Test mode: --dry-run or DRY_RUN=1 changes nothing on the system. Its seams are honoured in a dry run only (see
+# "Dry runs" below).
 set -euo pipefail
 
 DRY_RUN=${DRY_RUN:-0}
 FORCE=0
 PRESEED_FILE="${PRESEED_FILE:-}"
 PRESEED_CLI=0
-DONE_FILE="/var/lib/walnut/firstboot-done"
-DESKTOP_DEFAULTS="/etc/default/ps3-desktop"
-BUILD_DATE_FILE="/etc/walnut/build-date"
 
 usage() {
 	cat <<EOF
@@ -65,18 +78,60 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+# --- Dry runs ------------------------------------------------------------------------------------------------
+# A real run (as the unit starts it) changes this system, with a fixed PATH. A dry run changes nothing on it, and
+# honours these seams: WALNUT_FB_ROOT (a fake root: the setup file's candidate paths, and what the steps read:
+# zoneinfo, the XKB layout list, the build date, passwd and group), WALNUT_FB_TRUST_UID (the owner that counts as
+# root), WALNUT_FB_PS3DC_DIR (a directory standing in for the mounted /dev/ps3dc), WALNUT_FB_CONFIRM (the confirm
+# helper, with WALNUT_FB_CONFIRM_ARGS and WALNUT_FB_CONFIRM_SECONDS), WALNUT_FB_BIN (a directory of stand-ins for
+# the programs that change the system: with a fake root that is not /, the dry run applies everything to the fake
+# root through them; without, it only prints what it would do) and WALNUT_FB_UI=whiptail (WALNUT_FB_BIN's whiptail
+# even without a terminal).
+FB_ROOT="" FB_TRUST_UID=0 FB_PS3DC_DIR="" FB_CONFIRM=/usr/lib/ps3/sbin/walnut-firstboot-confirm FB_CONFIRM_ARGS="" FB_CONFIRM_SECONDS=60
+FB_BIN="" APPLY=real
+if [ "$DRY_RUN" = 1 ]; then
+	FB_ROOT=${WALNUT_FB_ROOT:-} FB_TRUST_UID=${WALNUT_FB_TRUST_UID:-0} FB_PS3DC_DIR=${WALNUT_FB_PS3DC_DIR:-}
+	FB_CONFIRM=${WALNUT_FB_CONFIRM:-$FB_CONFIRM} FB_CONFIRM_ARGS=${WALNUT_FB_CONFIRM_ARGS:-} FB_CONFIRM_SECONDS=${WALNUT_FB_CONFIRM_SECONDS:-60}
+	FB_BIN=${WALNUT_FB_BIN:-}
+	APPLY=print
+	if [ -n "$FB_ROOT" ] && [ -d "$FB_ROOT" ] && [ "$(readlink -f "$FB_ROOT")" != / ] && [ -n "$FB_BIN" ] && [ -d "$FB_BIN" ]; then
+		APPLY=fake
+	fi
+else
+	export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+	umask 022
+fi
+R=$FB_ROOT	# the root the setup reads and (in a real run, or a dry run on a fake root) writes: "" is this system
+
+DONE_FILE="$R/var/lib/walnut/firstboot-done"
+DESKTOP_DEFAULTS="$R/etc/default/ps3-desktop"
+BUILD_DATE_FILE="$R/etc/walnut/build-date"
+ZONEINFO="$R/usr/share/zoneinfo"
+XKB_LIST="$R/usr/share/X11/xkb/rules/evdev.lst"
+
+note() { [ "$DRY_RUN" = 1 ] || logger -t walnut-firstboot "$*" 2>/dev/null || true; }
+
+# tool NAME ARGS...: a program that changes the system. A real run: from the fixed PATH; a dry run on a fake root:
+# WALNUT_FB_BIN's stand-in; a dry run without one: printed, not run.
+tool() {
+	case $APPLY in
+	real) "$@" ;;
+	fake) local t=$1; shift; "$FB_BIN/$t" "$@" ;;
+	*) echo "[DRY-RUN] $*" ;;
+	esac
+}
+have_tool() {
+	case $APPLY in
+	real) command -v "$1" >/dev/null 2>&1 ;;
+	fake) [ -x "$FB_BIN/$1" ] ;;
+	*) return 0 ;;
+	esac
+}
+passwd_db() { if [ -n "$R" ]; then cat "$R/etc/passwd" 2>/dev/null || true; else getent passwd 2>/dev/null || true; fi; }
+group_db() { if [ -n "$R" ]; then cat "$R/etc/group" 2>/dev/null || true; else getent group 2>/dev/null || true; fi; }
+
 # If already completed, exit cleanly
 if [ -f "$DONE_FILE" ] && [ "$FORCE" = 0 ]; then
-	exit 0
-fi
-
-# If a non-root regular user already exists (UID 1000..59999), skip wizard
-existing_user=$(getent passwd 2>/dev/null | awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }' || true)
-if [ -n "$existing_user" ] && [ "$existing_user" != "nobody" ] && [ "$FORCE" = 0 ]; then
-	if [ "$DRY_RUN" = 0 ]; then
-		mkdir -p "$(dirname "$DONE_FILE")"
-		touch "$DONE_FILE"
-	fi
 	exit 0
 fi
 
@@ -87,88 +142,68 @@ fi
 
 export TERM="${TERM:-linux}"
 
-# Choose UI backend: whiptail > dialog > plain text fallback
-if [ -t 0 ] && [ "${TERM:-dumb}" != "dumb" ] && command -v whiptail >/dev/null 2>&1; then
-	UI="whiptail"
-elif [ -t 0 ] && [ "${TERM:-dumb}" != "dumb" ] && command -v dialog >/dev/null 2>&1; then
-	UI="dialog"
-else
-	UI="text"
+# --- The values' rules -----------------------------------------------------------------------------------------
+# One rule per value, used where the value is asked for, where a setup file's value is read, and once more before
+# anything is applied. Whole-string matches in the C locale: a value holding a newline (or any character outside
+# the class, such as a letter with an accent, which [a-z] matches in a UTF-8 locale) is refused.
+# BEGIN validators (test_firstboot_wizard.py runs them on their own)
+matches() { local LC_ALL=C; [[ $1 =~ $2 ]]; }
+valid_user() { matches "$1" '^[a-z][a-z0-9_-]{1,31}$'; }
+USER_RULE="2 to 32 characters: lowercase letters (a-z), digits, - and _, starting with a letter."
+valid_hostname() { matches "$1" '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; }
+HOST_RULE="1 to 63 characters: letters (a-z, A-Z), digits and -, not starting or ending with -."
+valid_hash() {	# crypt(3) as chpasswd -e takes it: yescrypt, SHA-512 or SHA-256 (with rounds=), nothing else
+	matches "$1" '^\$(y\$[./A-Za-z0-9]{1,32}\$[./A-Za-z0-9]{1,86}\$[./A-Za-z0-9]{43}|6\$(rounds=[0-9]{1,9}\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}|5\$(rounds=[0-9]{1,9}\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{43})$'
+}
+valid_password() { [ -n "$1" ] && ! matches "$1" $'[\n\r]'; }
+valid_layout() { matches "$1" '^[a-z][a-z0-9_]{0,31}$'; }
+valid_variant() { matches "$1" '^[A-Za-z0-9_-]{0,40}$'; }
+valid_datetime() { matches "$1" '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$'; }
+valid_zone_name() {	# a name under zoneinfo: no "..", no leading /, not the link back to /etc/localtime
+	matches "$1" '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$' && [ "$1" != localtime ] && [ "$1" != posixrules ]
+}
+# END validators
+valid_zone() {	# a time zone file of this system's zoneinfo (TZif data, not a table or a directory)
+	local m
+	valid_zone_name "$1" && [ -f "$ZONEINFO/$1" ] || return 1
+	m=$(head -c 4 "$ZONEINFO/$1" 2>/dev/null) || return 1
+	[ "$m" = TZif ]
+}
+name_taken() {	# a user or group of that name exists (a new account's name must be free: useradd adds its group)
+	{ passwd_db; group_db; } | awk -F: -v n="$1" '$1 == n { f = 1 } END { exit !f }'
+}
+usable_user() { valid_user "$1" && ! name_taken "$1"; }
+zone_tz() { echo ":$ZONEINFO/$1"; }	# TZ for a zone of this root's zoneinfo
+regular_user() {	# NAME is a regular user (UID 1000..59999) of this root
+	passwd_db | awk -F: -v n="$1" '$1 == n && $3 >= 1000 && $3 < 60000 { f = 1 } END { exit !f }'
+}
+in_passwd() { passwd_db | awk -F: -v n="$1" '$1 == n { f = 1 } END { exit !f }'; }
+
+# --- 0. An account an unfinished run left, then a system already set up --------------------------------------------
+# A run names the account it creates in PENDING_FILE until the setup is marked done: when the power went (or the
+# run was killed) in between, that account goes now, and the setup runs again in full.
+PENDING_FILE="$R/var/lib/walnut/firstboot-account"
+STALE_USER=""
+if [ -f "$PENDING_FILE" ] && [ "$APPLY" != print ]; then
+	p=$(head -n 1 "$PENDING_FILE" 2>/dev/null | head -c 64) || p=""
+	if [ ! -f "$DONE_FILE" ] && valid_user "$p" && regular_user "$p"; then
+		echo "walnut-firstboot: removing the account \"$p\" that an unfinished setup left: the setup runs again" >&2
+		tool userdel -r "$p" > /dev/null 2>&1 || true
+		regular_user "$p" && STALE_USER=$p	# not removed: left locked, its name taken, and not taken for a set-up system
+	fi
+	[ -n "$STALE_USER" ] || rm -f "$PENDING_FILE"
 fi
-
-msgbox() {
-	local title="$1" text="$2"
-	case "$UI" in
-	whiptail) whiptail --title "$title" --msgbox "$text" 12 70 ;;
-	dialog)   dialog --title "$title" --msgbox "$text" 12 70 ;;
-	text)     printf '\n=== %s ===\n%b\n\nPress Enter to continue...' "$title" "$text" >&2; read -r _ ;;
-	esac
-}
-
-yesno() {
-	local title="$1" text="$2" default="${3:-yes}"
-	case "$UI" in
-	whiptail)
-		if [ "$default" = "no" ]; then
-			whiptail --title "$title" --defaultno --yesno "$text" 12 70
-		else
-			whiptail --title "$title" --yesno "$text" 12 70
-		fi ;;
-	dialog)
-		if [ "$default" = "no" ]; then
-			dialog --title "$title" --defaultno --yesno "$text" 12 70
-		else
-			dialog --title "$title" --yesno "$text" 12 70
-		fi ;;
-	text)
-		while true; do
-			printf '%b (yes/no) [%s]: ' "${text%:}" "$default" >&2
-			read -r ans
-			ans="${ans:-$default}"
-			case "$ans" in
-			[Yy]|[Yy][Ee][Ss]) return 0 ;;
-			[Nn]|[Nn][Oo]) return 1 ;;
-			esac
-		done ;;
-	esac
-}
-
-inputbox() {
-	local title="$1" text="$2" default="${3:-}"
-	case "$UI" in
-	whiptail) whiptail --title "$title" --inputbox "$text" 10 70 "$default" 3>&1 1>&2 2>&3 ;;
-	dialog)   dialog --title "$title" --inputbox "$text" 10 70 "$default" 3>&1 1>&2 2>&3 ;;
-	text)
-		if [ -n "$default" ]; then printf '%b [%s]: ' "${text%:}" "$default" >&2; else printf '%b: ' "${text%:}" >&2; fi
-		read -r val
-		echo "${val:-$default}" ;;
-	esac
-}
-
-passwordbox() {
-	local title="$1" text="$2"
-	case "$UI" in
-	whiptail) whiptail --title "$title" --passwordbox "$text" 10 70 3>&1 1>&2 2>&3 ;;
-	dialog)   dialog --title "$title" --insecure --passwordbox "$text" 10 70 3>&1 1>&2 2>&3 ;;
-	text)
-		printf '%b: ' "${text%:}" >&2
-		stty -echo 2>/dev/null || true
-		read -r val
-		stty echo 2>/dev/null || true
-		echo "" >&2
-		echo "$val" ;;
-	esac
-}
+# A non-root regular user (UID 1000..59999) already there: the system was set up (the dev image's user, for one)
+existing_user=$(passwd_db | awk -F: -v x="$STALE_USER" '$3 >= 1000 && $3 < 60000 && $1 != x { print $1; exit }' || true)
+if [ -n "$existing_user" ] && [ "$existing_user" != "nobody" ] && [ "$FORCE" = 0 ]; then
+	if [ "$APPLY" != print ]; then
+		mkdir -p "$(dirname "$DONE_FILE")"
+		touch "$DONE_FILE"
+	fi
+	exit 0
+fi
 
 # --- 1. Find the preseed, and where it came from -------------------------------
-# Test seams, honoured in a dry run only: WALNUT_FB_ROOT (a prefix for the candidate paths), WALNUT_FB_TRUST_UID (the
-# owner that counts as root), WALNUT_FB_PS3DC_DIR (a directory standing in for the mounted /dev/ps3dc),
-# WALNUT_FB_CONFIRM (the confirm helper, with WALNUT_FB_CONFIRM_ARGS and WALNUT_FB_CONFIRM_SECONDS).
-FB_ROOT="" FB_TRUST_UID=0 FB_PS3DC_DIR="" FB_CONFIRM=/usr/lib/ps3/sbin/walnut-firstboot-confirm FB_CONFIRM_ARGS="" FB_CONFIRM_SECONDS=60
-if [ "$DRY_RUN" = 1 ]; then
-	FB_ROOT=${WALNUT_FB_ROOT:-} FB_TRUST_UID=${WALNUT_FB_TRUST_UID:-0} FB_PS3DC_DIR=${WALNUT_FB_PS3DC_DIR:-}
-	FB_CONFIRM=${WALNUT_FB_CONFIRM:-$FB_CONFIRM} FB_CONFIRM_ARGS=${WALNUT_FB_CONFIRM_ARGS:-} FB_CONFIRM_SECONDS=${WALNUT_FB_CONFIRM_SECONDS:-60}
-fi
 PRESEED_SOURCE=""	# explicit (--preseed), root (trusted, no question) or untrusted (dev_hdd1 and anything unproven: asked)
 PRESEED_WHERE=""
 WORK=""
@@ -259,7 +294,7 @@ else
 		fi
 	fi
 fi
-logger -t walnut-firstboot "preseed ${PRESEED_FILE:-none} source=${PRESEED_SOURCE:-none}" 2>/dev/null || true
+note "preseed ${PRESEED_FILE:-none} source=${PRESEED_SOURCE:-none}"
 
 WALNUT_USER=""
 WALNUT_PASSWORD=""
@@ -274,6 +309,7 @@ WALNUT_DATETIME=""
 if [ -n "$PRESEED_FILE" ]; then
 	echo "walnut-firstboot: reading preseed configuration from $PRESEED_FILE"
 	while IFS= read -r line || [ -n "$line" ]; do
+		line=${line%$'\r'}	# a file saved with CRLF line ends (Windows' Notepad)
 		case $line in ''|'#'*) continue ;; esac
 		key=${line%%=*}
 		val=${line#*=}
@@ -293,237 +329,630 @@ if [ -n "$PRESEED_FILE" ]; then
 	[ -z "$WALNUT_PASSWORD" ] || echo "walnut-firstboot: warning: the preseed holds a plain-text password; WALNUT_PASSWORD_HASH (openssl passwd -6) is safer"
 fi
 
-# --- 1b. A setup file nobody proved is asked about, and ignored whole unless accepted -----------------------------
+# --- 1b. A setup file nobody proved, with a user name in odd characters, is ignored whole (that name isn't shown) --
 decline_preseed() {
 	echo "walnut-firstboot: the setup file is ignored: the wizard asks for everything" >&2
-	logger -t walnut-firstboot "preseed ignored decision=ignore" 2>/dev/null || true
+	note "preseed ignored decision=ignore"
 	WALNUT_USER="" WALNUT_PASSWORD="" WALNUT_PASSWORD_HASH="" WALNUT_HOSTNAME="" WALNUT_TIMEZONE="" WALNUT_SSH="" WALNUT_DATETIME=""
-	PRESEED_FILE=""	# the clock step and the welcome box test it: they must run as with no file
+	PRESEED_FILE=""	# the clock step, the step list and the last screen test it: they must run as with no file
 }
-if [ "$PRESEED_SOURCE" = untrusted ]; then
-	shown=$(printf '%s' "$WALNUT_USER" | tr -cd 'a-z0-9_-' | cut -c1-32)
-	if [ -n "$WALNUT_USER" ] && [ "$shown" != "$WALNUT_USER" ]; then
-		echo "walnut-firstboot: the setup file on $PRESEED_WHERE has a user name with odd characters" >&2
+if [ "$PRESEED_SOURCE" = untrusted ] && [ -n "$WALNUT_USER" ] && ! matches "$WALNUT_USER" '^[a-z0-9_-]{1,32}$'; then
+	echo "walnut-firstboot: the setup file on $PRESEED_WHERE has a user name with odd characters" >&2
+	decline_preseed
+fi
+
+# --- 1c. Each of the file's values is checked before anything is shown or used: one that is not usable is dropped,
+# and its step asks for it
+FILE_HAD_PASSWORD=0
+[ -z "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ] || FILE_HAD_PASSWORD=1
+drop() { echo "walnut-firstboot: the setup file's $1 is not usable: the setup asks for it" >&2; }
+[ -z "$WALNUT_USER" ] || usable_user "$WALNUT_USER" || { drop "user name"; WALNUT_USER=""; }
+[ -z "$WALNUT_PASSWORD_HASH" ] || valid_hash "$WALNUT_PASSWORD_HASH" || { drop "password hash"; WALNUT_PASSWORD_HASH=""; }
+[ -z "$WALNUT_PASSWORD" ] || valid_password "$WALNUT_PASSWORD" || { drop "password"; WALNUT_PASSWORD=""; }
+[ -z "$WALNUT_HOSTNAME" ] || valid_hostname "$WALNUT_HOSTNAME" || { drop "host name"; WALNUT_HOSTNAME=""; }
+[ -z "$WALNUT_TIMEZONE" ] || valid_zone "$WALNUT_TIMEZONE" || { drop "time zone"; WALNUT_TIMEZONE=""; }
+case $WALNUT_SSH in ''|yes|no) ;; *) drop "SSH answer"; WALNUT_SSH="" ;; esac
+# A password goes only with the same file's own user name: when the person names the account, they set its password
+if [ -z "$WALNUT_USER" ] && [ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ]; then
+	echo "walnut-firstboot: the setup file's password goes only with its own user name: the setup asks for both" >&2
+	WALNUT_PASSWORD='' WALNUT_PASSWORD_HASH=''
+fi
+
+# The build date: /etc/walnut/build-date (seconds since 1970, written by the image build: system/image/customize.sh),
+# else 2026-10-01 00:00:00 UTC. The clock is behind when it is earlier; a date earlier than it, typed or from the
+# file, is not used.
+MIN_BUILD_EPOCH=1790812800
+if [ -f "$BUILD_DATE_FILE" ]; then
+	v=$(head -c 32 "$BUILD_DATE_FILE" 2>/dev/null | tr -d ' \n') || v=""
+	if matches "$v" '^[0-9]{1,12}$'; then MIN_BUILD_EPOCH=$v; fi
+fi
+datetime_epoch() {	# datetime_epoch VALUE ZONE: VALUE (YYYY-MM-DD HH:MM[:SS]) in ZONE ("": this system's) as seconds
+	valid_datetime "$1" || return 1
+	if [ -n "$2" ]; then TZ=$(zone_tz "$2") date -d "$1" +%s 2>/dev/null; else date -d "$1" +%s 2>/dev/null; fi
+}
+datetime_ok() {	# datetime_ok VALUE ZONE: a date and time, not before the build date
+	local e
+	e=$(datetime_epoch "$1" "$2") && [ -n "$e" ] && [ "$e" -ge "$MIN_BUILD_EPOCH" ]
+}
+CLOCK_BEHIND=0
+[ "$(date +%s)" -ge "$MIN_BUILD_EPOCH" ] || CLOCK_BEHIND=1
+[ "$CLOCK_BEHIND" = 1 ] || WALNUT_DATETIME=""	# a file's date is used only to correct a clock that is behind
+[ -z "$WALNUT_DATETIME" ] || datetime_ok "$WALNUT_DATETIME" "$WALNUT_TIMEZONE" || { drop "date and time"; WALNUT_DATETIME=""; }
+
+# --- 1d. A setup file nobody proved: what it would do is shown (the values that survived, each one), and it is used
+# only when the person accepts; else it is ignored whole
+list_words() {	# "a", "a and b", "a, b and c"
+	local out=$1
+	shift
+	while [ $# -gt 1 ]; do out="$out, $1"; shift; done
+	[ $# = 0 ] || out="$out and $1"
+	printf '%s' "$out"
+}
+if [ "$PRESEED_SOURCE" = untrusted ] && [ -n "$PRESEED_FILE" ]; then
+	sets=() asks=()
+	if [ -z "$WALNUT_USER" ]; then
+		asks+=("your user name" "your password")
+	elif [ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ]; then
+		sets+=("create the administrator account \"$WALNUT_USER\" with the password in the file")
+	else
+		sets+=("create the administrator account \"$WALNUT_USER\"")
+		asks+=("its password")
+	fi
+	case $WALNUT_SSH in
+	yes) sets+=("turn SSH on: logins from other computers on your network") ;;
+	no) sets+=("leave SSH off") ;;
+	*) asks+=("SSH") ;;
+	esac
+	if [ -n "$WALNUT_HOSTNAME" ]; then sets+=("name this computer \"$WALNUT_HOSTNAME\""); else asks+=("the computer name"); fi
+	if [ -n "$WALNUT_TIMEZONE" ]; then sets+=("set the time zone to $WALNUT_TIMEZONE"); else asks+=("the time zone"); fi
+	[ -z "$WALNUT_DATETIME" ] || sets+=("set the clock to $WALNUT_DATETIME${WALNUT_TIMEZONE:+ ($WALNUT_TIMEZONE)}")
+	if [ ${#sets[@]} = 0 ]; then
+		echo "walnut-firstboot: the setup file on $PRESEED_WHERE has nothing usable" >&2
 		decline_preseed
 	else
-		if [ -n "$WALNUT_USER" ]; then
-			doing="It would create the admin user \"$shown\" and turn SSH $([ "$WALNUT_SSH" = yes ] && echo on || echo off)."
-		else
-			doing="It would only set the host name and time zone."
-		fi
-		printf '\nSetup file on %s\n\n%s\nPress Enter, or Cross on the controller, to use it. It is ignored after 60 s.\n' \
-			"$PRESEED_WHERE" "$doing" >&2
-		logger -t walnut-firstboot "preseed keys: user=${WALNUT_USER:+set} password=$([ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ] && echo set || echo no) ssh=${WALNUT_SSH:-unset}" 2>/dev/null || true
+		{
+			printf '\nSetup file on %s. Using it would:\n' "$PRESEED_WHERE"
+			printf '  - %s\n' "${sets[@]}"
+			if [ ${#asks[@]} -gt 0 ]; then
+				printf 'Then the setup asks for %s.\n' "$(list_words "the keyboard layout" "${asks[@]}")"
+			else
+				echo "Nothing is asked: the keyboard stays English (US)."
+			fi
+			echo "Press Enter, or Cross on the controller, to use it. It is ignored after 60 s."
+		} >&2
+		note "preseed keys: user=${WALNUT_USER:+set} password=$([ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ] && echo set || echo no) ssh=${WALNUT_SSH:-unset}"
 		# shellcheck disable=SC2086
 		if "$FB_CONFIRM" "$FB_CONFIRM_SECONDS" $FB_CONFIRM_ARGS; then
 			echo "walnut-firstboot: using the setup file" >&2
-			logger -t walnut-firstboot "preseed accepted decision=accept" 2>/dev/null || true
+			note "preseed accepted decision=accept"
 		else
 			decline_preseed
 		fi
 	fi
 fi
-
-# --- 2. Clock verification ---------------------------------------------------
-# Minimum baseline: 2026-10-01 00:00:00 UTC (1790812800) or build date
-MIN_BUILD_EPOCH=1790812800
-if [ -f "$BUILD_DATE_FILE" ]; then
-	MIN_BUILD_EPOCH=$(cat "$BUILD_DATE_FILE" 2>/dev/null || echo "$MIN_BUILD_EPOCH")
+if [ "$CLOCK_BEHIND" = 1 ] && [ -n "$PRESEED_FILE" ] && [ -z "$WALNUT_DATETIME" ]; then
+	echo "walnut-firstboot: warning: the clock ($(date '+%Y-%m-%d %H:%M')) is before the build date ($(date -u -d "@$MIN_BUILD_EPOCH" '+%Y-%m-%d %H:%M UTC'))"
 fi
 
-CURRENT_EPOCH=$(date +%s)
-if [ "$CURRENT_EPOCH" -lt "$MIN_BUILD_EPOCH" ]; then
-	BUILD_DATE_STR=$(date -u -d "@$MIN_BUILD_EPOCH" "+%Y-%m-%d %H:%M UTC" 2>/dev/null || echo "2026-10-01")
-	CURR_DATE_STR=$(date "+%Y-%m-%d %H:%M:%S")
+# --- 3. The prompts ------------------------------------------------------------------------------------------
+# whiptail on the console; plain text prompts when there is none (or whiptail fails). Each sets ANSWER and returns
+# 0 (OK) or 1 (Back or Esc). Questions are menus too (not whiptail's yes/no box, which has no Back button).
+WHIPTAIL=whiptail
+if [ "$DRY_RUN" = 1 ] && [ "${WALNUT_FB_UI:-}" = whiptail ] && [ -n "$FB_BIN" ] && [ -x "$FB_BIN/whiptail" ]; then
+	UI=whiptail WHIPTAIL="$FB_BIN/whiptail"
+elif [ -t 0 ] && [ "${TERM:-dumb}" != "dumb" ] && command -v whiptail >/dev/null 2>&1; then
+	UI=whiptail
+else
+	UI=text
+fi
+ANSWER=""
+WT_H=14 WT_L=0
+wt_size() {	# wt_size TEXT EXTRA [ITEMS]: WT_H (and WT_L, the list's rows) for TEXT on this console's rows
+	local rows lines
+	rows=$(stty size 2>/dev/null | cut -d' ' -f1) || rows=""
+	matches "$rows" '^[0-9]{1,4}$' || rows=24
+	lines=$(printf '%s\n' "$1" | fold -s -w 70 | wc -l)
+	WT_L=${3:-0}
+	[ $((lines + WT_L + $2)) -le "$rows" ] || WT_L=$((rows - lines - $2))
+	[ "${3:-0}" = 0 ] || [ "$WT_L" -ge 3 ] || WT_L=3
+	WT_H=$((lines + WT_L + $2))
+}
 
-	if [ -n "$WALNUT_DATETIME" ]; then
-		echo "walnut-firstboot: setting date/time from preseed: $WALNUT_DATETIME"
-		if [ "$DRY_RUN" = 0 ]; then
-			date -s "$WALNUT_DATETIME" >/dev/null 2>&1 || true
-		fi
-	elif [ -n "$PRESEED_FILE" ]; then
-		echo "walnut-firstboot: warning: clock ($CURR_DATE_STR) is before build date ($BUILD_DATE_STR)"
-	else
-		CLOCK_WARN="The system clock is currently set to:\n  $CURR_DATE_STR\n\nThis is earlier than the image release date:\n  $BUILD_DATE_STR\n\nA wrong clock will cause apt repository signature checks and HTTPS downloads to fail.\n\nWould you like to set the correct date and time now?"
-		if yesno "Clock Verification" "$CLOCK_WARN" "yes"; then
-			SET_DATE=$(inputbox "Set System Date & Time" "Enter the current date and time (YYYY-MM-DD HH:MM:SS):" "2026-10-21 12:00:00")
-			if [ -n "$SET_DATE" ]; then
-				if [ "$DRY_RUN" = 0 ]; then
-					if ! date -s "$SET_DATE" >/dev/null 2>&1; then
-						msgbox "Clock Error" "Failed to set date/time to: $SET_DATE"
-					fi
-				else
-					echo "[DRY-RUN] Would set date: date -s \"$SET_DATE\""
-				fi
+wt_status() {	# whiptail's exit status: 0 OK; 1 (Back) or 255 (Esc): back; anything else: it failed, text from now on
+	case $1 in
+	0) return 0 ;;
+	1|255) return 1 ;;
+	esac
+	echo "walnut-firstboot: whiptail failed (status $1): plain text prompts from here on" >&2
+	UI=text
+	return 2
+}
+text_read() {	# a line of the answer; at the end of the input: back on a terminal (Ctrl-D), else nobody can answer
+	if IFS= read -r ANSWER; then return 0; fi
+	if [ -t 0 ]; then echo >&2; return 1; fi
+	echo "walnut-firstboot: no answer (the input ended). Nothing was changed; the setup runs again at the next boot." >&2
+	exit 1
+}
+
+msg() {	# msg TITLE TEXT
+	if [ "$UI" = whiptail ]; then wt_size "$2" 7; "$WHIPTAIL" --title "$1" --msgbox "$2" "$WT_H" 76 || true; return 0; fi
+	printf '\n=== %s ===\n%s\n\nPress Enter to continue...' "$1" "$2" >&2
+	IFS= read -r _ || true
+}
+info() {	# info TITLE TEXT: shown while something runs (no answer)
+	if [ "$UI" = whiptail ]; then wt_size "$2" 4; "$WHIPTAIL" --title "$1" --infobox "$2" "$WT_H" 76 || true; return 0; fi
+	printf '\n%s\n' "$2" >&2
+}
+input() {	# input TITLE TEXT DEFAULT
+	local rc=0
+	if [ "$UI" = whiptail ]; then
+		wt_size "$2" 9
+		ANSWER=$("$WHIPTAIL" --title "$1" --cancel-button Back --inputbox "$2" "$WT_H" 76 "$3" 3>&1 1>&2 2>&3) || rc=$?
+		wt_status "$rc" && return 0
+		[ "$UI" != whiptail ] || return 1
+	fi
+	if [ -n "$3" ]; then printf '\n=== %s ===\n%s [%s]: ' "$1" "$2" "$3" >&2; else printf '\n=== %s ===\n%s: ' "$1" "$2" >&2; fi
+	text_read || return 1
+	ANSWER=${ANSWER:-$3}
+}
+password() {	# password TITLE TEXT
+	local rc=0
+	if [ "$UI" = whiptail ]; then
+		wt_size "$2" 9
+		ANSWER=$("$WHIPTAIL" --title "$1" --cancel-button Back --passwordbox "$2" "$WT_H" 76 3>&1 1>&2 2>&3) || rc=$?
+		wt_status "$rc" && return 0
+		[ "$UI" != whiptail ] || return 1
+	fi
+	printf '\n=== %s ===\n%s: ' "$1" "$2" >&2
+	stty -echo 2>/dev/null || true
+	rc=0
+	text_read || rc=1
+	stty echo 2>/dev/null || true
+	echo >&2
+	return "$rc"
+}
+MENU_NOBACK=0	# 1: the menu has no Back button (the first step)
+menu() {	# menu TITLE TEXT DEFAULT TAG ITEM...: ANSWER is the chosen TAG
+	local title=$1 text=$2 def=$3 rc=0 i
+	shift 3
+	local -a tags=() items=() wopts=(--title "$title" --notags)
+	while [ $# -ge 2 ]; do tags+=("$1"); items+=("$2"); shift 2; done
+	if [ "$UI" = whiptail ]; then
+		if [ "$MENU_NOBACK" = 1 ]; then wopts+=(--nocancel); else wopts+=(--cancel-button Back); fi
+		[ -z "$def" ] || wopts+=(--default-item "$def")
+		local -a pairs=()
+		for i in "${!tags[@]}"; do pairs+=("${tags[$i]}" "${items[$i]}"); done
+		wt_size "$text" 8 ${#tags[@]}
+		ANSWER=$("$WHIPTAIL" "${wopts[@]}" --menu "$text" "$WT_H" 76 "$WT_L" "${pairs[@]}" 3>&1 1>&2 2>&3) || rc=$?
+		wt_status "$rc" && return 0
+		[ "$UI" != whiptail ] || return 1
+	fi
+	while :; do
+		printf '\n=== %s ===\n%s\n' "$title" "$text" >&2
+		for i in "${!tags[@]}"; do printf '  %-28s %s\n' "${tags[$i]}" "${items[$i]}" >&2; done
+		if [ -n "$def" ]; then printf 'Type one of the names on the left [%s]: ' "$def" >&2; else printf 'Type one of the names on the left: ' >&2; fi
+		text_read || return 1
+		ANSWER=${ANSWER:-$def}
+		for i in "${tags[@]}"; do [ "$i" != "$ANSWER" ] || return 0; done
+	done
+}
+
+# --- 4. The steps ---------------------------------------------------------------------------------------------
+# Each step sets GO: next, back, or stay (asked again). A step's value from the setup file leaves it out.
+GO=next
+KBD_LAYOUT="" KBD_VARIANT="" KBD_NAME="" KBD_SET=0 KBD_CONSOLE=0
+kbd_current() {	# the layout the system has now (default for the first menu): its file read as text, never sourced
+	local l
+	l=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([a-z0-9_]*\)"\{0,1\}$/\1/p' "$R/etc/default/keyboard" 2>/dev/null | head -n 1) || l=""
+	valid_layout "$l" && echo "$l" || echo us
+}
+xkb_layouts() {	# "code<TAB>description" for each layout in the XKB list
+	awk '/^! / { s = ($2 == "layout"); next } s && NF >= 2 { c = $1; sub(/^[ \t]*[^ \t]+[ \t]+/, ""); print c "\t" $0 }' "$XKB_LIST" 2>/dev/null || true
+}
+xkb_variants() {	# xkb_variants LAYOUT: "variant<TAB>description" for each of its variants
+	awk -v l="$1:" '/^! / { s = ($2 == "variant"); next } s && $2 == l { v = $1; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+/, ""); print v "\t" $0 }' "$XKB_LIST" 2>/dev/null || true
+}
+in_xkb_list() {	# in_xkb_list LAYOUT VARIANT: both in the XKB list (no list: only the six of the first menu)
+	local line
+	if [ ! -r "$XKB_LIST" ]; then
+		case $1 in us|gb|de|fr|es|it) [ -z "$2" ] ;; *) return 1 ;; esac
+		return
+	fi
+	while IFS= read -r line; do [ "${line%%$'\t'*}" != "$1" ] || { [ -z "$2" ] && return 0; break; }; done < <(xkb_layouts)
+	[ -n "$2" ] || return 1
+	while IFS= read -r line; do [ "${line%%$'\t'*}" != "$2" ] || return 0; done < <(xkb_variants "$1")
+	return 1
+}
+
+write_keyboard() {	# /etc/default/keyboard, whole (it is read as shell by setupcon at every boot)
+	local f="$R/etc/default/keyboard"
+	if [ "$APPLY" = print ]; then echo "[DRY-RUN] /etc/default/keyboard: XKBLAYOUT=\"$KBD_LAYOUT\" XKBVARIANT=\"$KBD_VARIANT\""; return 0; fi
+	mkdir -p "$R/etc/default"
+	cat > "$f.walnut-new" <<EOF
+# KEYBOARD CONFIGURATION FILE
+
+# Consult the keyboard(5) manual page. Written by walnut-firstboot (the first-run setup): the text console
+# (console-setup) and the desktop (X, through xserver-xorg-core's udev rule) both take the layout from here.
+
+XKBMODEL="pc105"
+XKBLAYOUT="$KBD_LAYOUT"
+XKBVARIANT="$KBD_VARIANT"
+XKBOPTIONS=""
+
+BACKSPACE="guess"
+EOF
+	mv -f "$f.walnut-new" "$f"
+}
+set_keyboard() {	# the layout written, and on the text console at once
+	valid_layout "$KBD_LAYOUT" && valid_variant "$KBD_VARIANT" && in_xkb_list "$KBD_LAYOUT" "$KBD_VARIANT" || return 1
+	write_keyboard
+	KBD_SET=1 KBD_CONSOLE=0
+	if have_tool setupcon; then
+		info "Keyboard" "Switching the keyboard to $KBD_NAME..."
+		# the old keymap cache goes first: setupcon takes a cache that is newer than the file as up to date, and a
+		# clock behind the image's files makes the file look older
+		if [ "$APPLY" = print ]; then
+			tool setupcon --force --save -k
+			KBD_CONSOLE=1
+		else
+			rm -f "$R"/etc/console-setup/cached_*.kmap.gz
+			if tool setupcon --force --save -k > /dev/null 2>&1; then
+				KBD_CONSOLE=1
+			else
+				note "setupcon failed for $KBD_LAYOUT"
 			fi
 		fi
 	fi
-fi
+	if [ "$KBD_CONSOLE" = 0 ] && [ "$KBD_LAYOUT" != us ]; then
+		msg "Keyboard" "This screen can't switch to $KBD_NAME, so until the desktop starts your keys work as on a US keyboard. The desktop will use $KBD_NAME.
 
-# --- 3. Welcome --------------------------------------------------------------
-if [ -z "$PRESEED_FILE" ]; then
-	msgbox "Walnut Linux Setup" \
-"Welcome to Walnut Linux for PlayStation 3!
-
-No regular user account exists yet. This wizard will guide you through creating your initial account, setting your hostname, timezone, and SSH access."
-fi
-
-# --- 4. User account creation ------------------------------------------------
-while [ -z "$WALNUT_USER" ]; do
-	ans=$(inputbox "Create User Account" "Enter the username for your primary account:\n(Lowercase letters, numbers, hyphens; starts with letter)" "")
-	if echo "$ans" | grep -qE '^[a-z][a-z0-9_-]{1,31}$'; then
-		case "$ans" in
-		root|daemon|bin|sys|sync|games|man|lp|mail|news|uucp|proxy|nobody)
-			msgbox "Invalid Username" "Username '$ans' is a reserved system name. Please choose another." ;;
-		*) WALNUT_USER="$ans" ;;
-		esac
-	else
-		msgbox "Invalid Username" "Username must be 2-32 characters long, begin with a letter, and contain only lowercase letters, digits, and hyphens."
+Keep that in mind for your password, or change it later on the desktop (the passwd command)."
 	fi
-done
-
-# --- 5. Password entry -------------------------------------------------------
-while [ -z "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ]; do
-	p1=$(passwordbox "User Password" "Enter password for user '$WALNUT_USER':")
-	if [ -z "$p1" ]; then
-		msgbox "Error" "Password cannot be empty. Please enter a password."
-		continue
+	return 0
+}
+pick_other_layout() {	# the whole XKB list, then the layout's variants; 1: back to the first menu
+	local line k
+	local -a items=() vitems=()
+	while IFS= read -r line; do
+		valid_layout "${line%%$'\t'*}" && items+=("${line%%$'\t'*}" "${line#*$'\t'}")
+	done < <(xkb_layouts)
+	if [ ${#items[@]} = 0 ]; then
+		msg "Keyboard" "The list of layouts is missing on this system: pick one of the layouts of the first list."
+		return 1
 	fi
-	p2=$(passwordbox "Confirm Password" "Re-enter password to confirm:")
-	if [ "$p1" != "$p2" ]; then
-		msgbox "Password Mismatch" "Passwords did not match. Please try again."
-		continue
-	fi
-	WALNUT_PASSWORD="$p1"
-done
-
-# --- 6. Hostname -------------------------------------------------------------
-if [ -z "$WALNUT_HOSTNAME" ]; then
-	while true; do
-		ans=$(inputbox "System Hostname" "Enter system hostname:" "walnut")
-		if echo "$ans" | grep -qE '^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$'; then
-			WALNUT_HOSTNAME="$ans"
-			break
-		else
-			msgbox "Invalid Hostname" "Hostname must be 1-63 alphanumeric characters or hyphens, starting with an alphanumeric character."
+	while :; do
+		menu "Keyboard" "Pick your keyboard's layout:" "${KBD_LAYOUT:-us}" "${items[@]}" || return 1
+		KBD_LAYOUT=$ANSWER KBD_VARIANT=""
+		KBD_NAME=$ANSWER
+		for ((k = 0; k < ${#items[@]}; k += 2)); do [ "${items[$k]}" != "$ANSWER" ] || KBD_NAME=${items[$((k + 1))]}; done
+		vitems=()
+		while IFS= read -r line; do
+			valid_variant "${line%%$'\t'*}" && vitems+=("${line%%$'\t'*}" "${line#*$'\t'}")
+		done < <(xkb_variants "$KBD_LAYOUT")
+		[ ${#vitems[@]} -gt 0 ] || return 0
+		if menu "Keyboard" "Pick the variant of $KBD_NAME (most keyboards: the standard one):" ":standard" ":standard" "$KBD_NAME (standard)" "${vitems[@]}"; then
+			if [ "$ANSWER" != :standard ]; then
+				KBD_VARIANT=$ANSWER
+				for ((k = 0; k < ${#vitems[@]}; k += 2)); do [ "${vitems[$k]}" != "$ANSWER" ] || KBD_NAME=${vitems[$((k + 1))]}; done
+			fi
+			return 0
 		fi
 	done
-fi
+}
+FIRST_STAY=0
+step_keyboard() {
+	local def
+	def=${KBD_LAYOUT:-$(kbd_current)}
+	case $def in us|gb|de|fr|es|it) ;; *) def=other ;; esac
+	MENU_NOBACK=1
+	if ! menu "Walnut setup: keyboard" "Welcome to Walnut. This setup creates the account you log in with. In each step after this one, Back returns to the step before.
 
-# --- 7. Timezone -------------------------------------------------------------
-if [ -z "$WALNUT_TIMEZONE" ]; then
-	current_tz="UTC"
-	if [ -f /etc/timezone ]; then
-		current_tz=$(cat /etc/timezone)
+First, the layout of your keyboard. It is used from the next step on, so you type your password the same way here and on the desktop." \
+		"$def" us "English (US)" gb "English (UK)" de "German" fr "French" es "Spanish" it "Italian" other "Another layout..."; then
+		MENU_NOBACK=0
+		# the first step: shown again. Whiptail failing at once again and again (not a person) gets the text prompts
+		FIRST_STAY=$((FIRST_STAY + 1))
+		if [ "$FIRST_STAY" -ge 30 ] && [ "$UI" = whiptail ]; then UI=text; fi
+		GO=stay; return 0
 	fi
-	ans=$(inputbox "System Timezone" "Enter your timezone (e.g. UTC, Europe/London, America/New_York):" "$current_tz")
-	WALNUT_TIMEZONE="${ans:-UTC}"
-fi
-
-# --- 8. SSH Server -----------------------------------------------------------
-if [ -z "$WALNUT_SSH" ]; then
-	if yesno "SSH Remote Access" "Would you like to enable the SSH server for remote network logins?\n(Default is OFF for security)" "no"; then
-		WALNUT_SSH="yes"
+	MENU_NOBACK=0
+	FIRST_STAY=0
+	case $ANSWER in
+	other)
+		pick_other_layout || { GO=stay; return 0; } ;;
+	us|gb|de|fr|es|it)
+		KBD_LAYOUT=$ANSWER KBD_VARIANT=""
+		case $ANSWER in us) KBD_NAME="English (US)" ;; gb) KBD_NAME="English (UK)" ;; de) KBD_NAME=German ;;
+		fr) KBD_NAME=French ;; es) KBD_NAME=Spanish ;; it) KBD_NAME=Italian ;; esac ;;
+	*) GO=stay; return 0 ;;
+	esac
+	if set_keyboard; then GO=next; else GO=stay; fi
+}
+step_user() {
+	if ! input "Your account" "Your user name. $USER_RULE" "$WALNUT_USER"; then GO=back; return 0; fi
+	if ! valid_user "$ANSWER"; then
+		msg "User name" "That name can't be used. A user name has $USER_RULE"
+		GO=stay
+	elif name_taken "$ANSWER"; then
+		msg "User name" "The name \"$ANSWER\" is already taken by the system. Please pick another one."
+		GO=stay
 	else
-		WALNUT_SSH="no"
+		WALNUT_USER=$ANSWER
+		GO=next
 	fi
-fi
+}
+step_password() {
+	local p1 kb=""
+	[ -z "$KBD_NAME" ] || kb=" Keyboard: $KBD_NAME."
+	while :; do
+		if ! password "Your password" "The password for $WALNUT_USER.$kb"; then GO=back; return 0; fi
+		p1=$ANSWER
+		if [ -z "$p1" ]; then msg "Password" "The password can't be empty."; continue; fi
+		if ! valid_password "$p1"; then msg "Password" "The password can't hold a line break."; continue; fi
+		password "Your password" "The same password again, to check it." || continue
+		if [ "$p1" != "$ANSWER" ]; then msg "Password" "The two passwords were not the same. Please type them again."; continue; fi
+		WALNUT_PASSWORD=$p1 WALNUT_PASSWORD_HASH=""
+		GO=next; return 0
+	done
+}
+step_hostname() {
+	if ! input "Computer name" "The name of this console on your network. $HOST_RULE" "${WALNUT_HOSTNAME:-walnut}"; then GO=back; return 0; fi
+	if valid_hostname "$ANSWER"; then
+		WALNUT_HOSTNAME=$ANSWER GO=next
+	else
+		msg "Computer name" "That name can't be used. A computer name has $HOST_RULE"
+		GO=stay
+	fi
+}
+TZ_REGION=""
+zones() {	# the time zones of zone.tab, sorted ("Region/City" or "Region/Area/City"), those this zoneinfo has
+	local cc _coord z _rest
+	while IFS=$'\t' read -r cc _coord z _rest; do
+		case $cc in ''|'#'*) continue ;; esac
+		valid_zone_name "$z" && [ -f "$ZONEINFO/$z" ] && echo "$z"
+	done 2>/dev/null < "$ZONEINFO/zone.tab" | LC_ALL=C sort -u || true
+}
+step_timezone() {
+	local z region cur
+	local -a all=() ritems=() citems=()
+	mapfile -t all < <(zones)
+	cur=${WALNUT_TIMEZONE:-$(head -n 1 "$R/etc/timezone" 2>/dev/null || true)}
+	case $cur in ''|UTC|Etc/UTC) TZ_REGION=${TZ_REGION:-UTC} ;; */*) TZ_REGION=${TZ_REGION:-${cur%%/*}} ;; esac
+	ritems=(UTC "UTC (no time zone)")
+	for region in $(printf '%s\n' "${all[@]}" | cut -d/ -f1 | LC_ALL=C sort -u); do ritems+=("$region" "${region//_/ }"); done
+	while :; do
+		if ! menu "Time zone" "Your region:" "$TZ_REGION" "${ritems[@]}"; then GO=back; return 0; fi
+		TZ_REGION=$ANSWER
+		if [ "$TZ_REGION" = UTC ]; then
+			if valid_zone Etc/UTC; then WALNUT_TIMEZONE=Etc/UTC; else WALNUT_TIMEZONE=UTC; fi
+			GO=next; return 0
+		fi
+		citems=()
+		for z in "${all[@]}"; do
+			[ "${z%%/*}" = "$TZ_REGION" ] || continue
+			citems+=("${z#*/}" "$(printf '%s' "${z#*/}" | tr '_' ' ' | sed 's|/| / |g')")
+		done
+		[ ${#citems[@]} -gt 0 ] || continue
+		cur=""
+		case $WALNUT_TIMEZONE in "$TZ_REGION"/*) cur=${WALNUT_TIMEZONE#*/} ;; esac
+		if menu "Time zone" "The city in your time zone ($TZ_REGION):" "$cur" "${citems[@]}"; then
+			if valid_zone "$TZ_REGION/$ANSWER"; then
+				WALNUT_TIMEZONE="$TZ_REGION/$ANSWER"
+				GO=next; return 0
+			fi
+		fi
+	done
+}
+step_clock() {
+	local now build def when
+	now=$(TZ=$(zone_tz "$WALNUT_TIMEZONE") date '+%Y-%m-%d %H:%M')
+	build=$(TZ=$(zone_tz "$WALNUT_TIMEZONE") date -d "@$MIN_BUILD_EPOCH" '+%Y-%m-%d %H:%M')
+	while :; do
+		if ! menu "Clock" "The clock says $now, which is earlier than this system's release ($build). With a wrong clock, updates and downloads fail." \
+			set set "Set the date and time now" keep "Keep the clock as it is"; then
+			GO=back; return 0
+		fi
+		if [ "$ANSWER" = keep ]; then WALNUT_DATETIME=""; GO=next; return 0; fi
+		def=${WALNUT_DATETIME:-$build}
+		while :; do
+			input "Clock" "Today's date and time in your time zone ($WALNUT_TIMEZONE), as YYYY-MM-DD HH:MM:" "$def" || break
+			when=""
+			when=$(datetime_epoch "$ANSWER" "$WALNUT_TIMEZONE") || when=""
+			if [ -z "$when" ]; then
+				msg "Clock" "\"$ANSWER\" is not a date and time like $build."
+			elif [ "$when" -lt "$MIN_BUILD_EPOCH" ]; then
+				msg "Clock" "$ANSWER is before this system's release ($build): please check the year."
+			else
+				WALNUT_DATETIME=$ANSWER
+				GO=next; return 0
+			fi
+			def=$ANSWER
+		done
+	done
+}
+step_ssh() {
+	if ! menu "SSH" "Logins to this console from other computers on your network (SSH). Leave it off unless you need it." \
+		"${WALNUT_SSH:-no}" no "Off" yes "On: allow SSH logins"; then
+		GO=back; return 0
+	fi
+	WALNUT_SSH=$ANSWER GO=next
+}
 
-# --- 9. Apply Configuration --------------------------------------------------
-# Checked again here whatever their source (prompt or preseed): they end up in sed, /etc/hosts,
-# useradd and paths. A bad value stops the wizard without marking it done: it runs again next boot.
+# The steps this run asks: those the setup file left open (with a file in use, the clock is never asked: it only
+# warns), and the keyboard first whenever anything is asked.
+STEPS=()
+[ -n "$WALNUT_USER" ] || STEPS+=(user)
+[ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ] || STEPS+=(password)
+[ -n "$WALNUT_HOSTNAME" ] || STEPS+=(hostname)
+[ -n "$WALNUT_TIMEZONE" ] || STEPS+=(timezone)
+if [ "$CLOCK_BEHIND" = 1 ] && [ -z "$PRESEED_FILE" ]; then STEPS+=(clock); fi
+[ -n "$WALNUT_SSH" ] || STEPS+=(ssh)
+[ ${#STEPS[@]} = 0 ] || STEPS=(keyboard "${STEPS[@]}")
+i=0
+while [ $i -lt ${#STEPS[@]} ]; do
+	"step_${STEPS[$i]}"
+	case $GO in
+	next) i=$((i + 1)) ;;
+	back) [ $i = 0 ] || i=$((i - 1)) ;;
+	esac
+done
+
+# --- 5. Apply ---------------------------------------------------------------------------------------------------
+# Every value was checked where it was taken (a step, or the setup file); this last check guards the commands below
+# (useradd, chpasswd's "name:password" lines, /etc/hosts, the desktop's settings file that a generator reads as
+# shell). Nothing is changed when it fails.
+# a date from the file is checked again in the time zone it is set in: one before the build date there is not used
+if [ -n "$WALNUT_DATETIME" ] && ! datetime_ok "$WALNUT_DATETIME" "$WALNUT_TIMEZONE"; then
+	echo "walnut-firstboot: warning: $WALNUT_DATETIME${WALNUT_TIMEZONE:+ ($WALNUT_TIMEZONE)} is before this system's release: the clock is not set" >&2
+	WALNUT_DATETIME=""
+fi
 bad=
-printf '%s' "$WALNUT_USER" | grep -Eqx '[a-z_][a-z0-9_-]{0,31}' || bad="user name '$WALNUT_USER'"
-case $WALNUT_USER in root|daemon|bin|sys|nobody) bad="user name '$WALNUT_USER' (a system account)" ;; esac
-printf '%s' "$WALNUT_HOSTNAME" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?' || bad="hostname '$WALNUT_HOSTNAME'"
-case $WALNUT_TIMEZONE in ''|*..*|/*) [ -z "$WALNUT_TIMEZONE" ] || bad="timezone '$WALNUT_TIMEZONE'" ;; esac
-[ -n "$WALNUT_PASSWORD$WALNUT_PASSWORD_HASH" ] || bad="no password"
+usable_user "$WALNUT_USER" || bad="user name"
+if [ -n "$WALNUT_PASSWORD_HASH" ]; then valid_hash "$WALNUT_PASSWORD_HASH" || bad="password hash"
+else valid_password "$WALNUT_PASSWORD" || bad="password"; fi
+valid_hostname "$WALNUT_HOSTNAME" || bad="host name"
+[ -z "$WALNUT_TIMEZONE" ] || valid_zone "$WALNUT_TIMEZONE" || bad="time zone"
+[ -z "$WALNUT_DATETIME" ] || valid_datetime "$WALNUT_DATETIME" || bad="date and time"
+case $WALNUT_SSH in yes|no) ;; *) bad="SSH answer" ;; esac
 if [ -n "$bad" ]; then
-	echo "walnut-firstboot: refused: $bad. Nothing was changed; the wizard runs again at the next boot." >&2
+	echo "walnut-firstboot: refused: the $bad is not usable. Nothing was changed; the setup runs again at the next boot." >&2
 	exit 1
 fi
 echo "walnut-firstboot: applying configuration..."
 echo "  User:     $WALNUT_USER"
 echo "  Hostname: $WALNUT_HOSTNAME"
-echo "  Timezone: $WALNUT_TIMEZONE"
+echo "  Timezone: ${WALNUT_TIMEZONE:-unchanged}"
+echo "  Keyboard: $([ "$KBD_SET" = 1 ] && echo "$KBD_LAYOUT${KBD_VARIANT:+ ($KBD_VARIANT)}" || echo unchanged)"
 echo "  SSH:      $WALNUT_SSH"
 
-if [ "$DRY_RUN" = 1 ]; then
+# The last screen, when a setup file from dev_hdd1 was used: it is still there (this setup only reads dev_hdd1)
+hdd1_notice() {
+	[ -n "$PRESEED_FILE" ] && [ "$PRESEED_WHERE" = dev_hdd1 ] || return 0
+	local what="your user name and settings"
+	[ "$FILE_HAD_PASSWORD" = 0 ] || what="your password (or its hash)"
+	msg "Setup file" "walnut-setup.conf is still on dev_hdd1 with $what in it, and anyone on your network can read it over webMAN's FTP while the console runs GameOS. Please delete it by FTP, the way you copied it."
+}
+
+if [ "$APPLY" = print ]; then
 	echo "[DRY-RUN] useradd -m -s /bin/bash -G sudo,video,render,audio,input $WALNUT_USER"
 	echo "[DRY-RUN] set user password"
 	echo "[DRY-RUN] hostname: $WALNUT_HOSTNAME"
 	echo "[DRY-RUN] timezone: $WALNUT_TIMEZONE"
+	[ -z "$WALNUT_DATETIME" ] || echo "[DRY-RUN] date: $WALNUT_DATETIME"
 	echo "[DRY-RUN] ssh enable: $WALNUT_SSH"
-	echo "[DRY-RUN] update $DESKTOP_DEFAULTS with PS3_DESKTOP_USER=$WALNUT_USER"
-	echo "[DRY-RUN] touch $DONE_FILE"
+	echo "[DRY-RUN] update /etc/default/ps3-desktop with PS3_DESKTOP_USER=$WALNUT_USER"
+	echo "[DRY-RUN] touch /var/lib/walnut/firstboot-done"
+	hdd1_notice
 	echo "walnut-firstboot: dry-run completed successfully."
 	exit 0
 fi
 
-# Create user with standard media and GPU groups
-if ! id "$WALNUT_USER" >/dev/null 2>&1; then
-	useradd -m -s /bin/bash -G sudo,video,render,audio,input "$WALNUT_USER"
+warn() { echo "walnut-firstboot: warning: $*" >&2; note "warning: $*"; }
+put() {	# put FILE: stdin becomes FILE, whole (a new file renamed over the old one)
+	cat > "$1.walnut-new" && mv -f "$1.walnut-new" "$1"
+}
+
+# The account goes with everything else: until the setup is marked done, an account this run made is removed again
+# when the run ends early (a failure, or a stop: SIGTERM, SIGINT, SIGHUP), and PENDING_FILE names it for the next
+# boot in case the power goes (section 0 removes it then). An account without its password or settings would end
+# the setup for good: the next boot finds a user and skips it.
+ACCOUNT_PENDING=0
+rollback_account() {
+	[ "$ACCOUNT_PENDING" = 1 ] || return 0
+	ACCOUNT_PENDING=0
+	# the name was free when it was asked for (usable_user), so an entry of that name is this run's
+	if in_passwd "$WALNUT_USER"; then tool userdel -r "$WALNUT_USER" > /dev/null 2>&1 || true; fi
+	in_passwd "$WALNUT_USER" || rm -f "$PENDING_FILE"	# still there: the next boot tries again
+	echo "walnut-firstboot: the setup did not finish: the account was removed again, and the setup runs again at the next boot." >&2
+	note "the setup did not finish: account removed, the setup runs again at the next boot"
+}
+trap 'rollback_account; cleanup_work' EXIT
+trap 'exit 1' INT TERM HUP
+mkdir -p "$(dirname "$PENDING_FILE")"
+printf '%s\n' "$WALNUT_USER" | put "$PENDING_FILE"
+ACCOUNT_PENDING=1
+if ! tool useradd -m -s /bin/bash -G sudo,video,render,audio,input "$WALNUT_USER"; then
+	echo "walnut-firstboot: the account could not be created." >&2
+	exit 1
 fi
 if [ -n "$WALNUT_PASSWORD_HASH" ]; then
-	printf '%s:%s\n' "$WALNUT_USER" "$WALNUT_PASSWORD_HASH" | chpasswd -e
+	pw_ok=0; printf '%s:%s\n' "$WALNUT_USER" "$WALNUT_PASSWORD_HASH" | tool chpasswd -e && pw_ok=1
 else
-	printf '%s:%s\n' "$WALNUT_USER" "$WALNUT_PASSWORD" | chpasswd
+	pw_ok=0; printf '%s:%s\n' "$WALNUT_USER" "$WALNUT_PASSWORD" | tool chpasswd && pw_ok=1
 fi
-WALNUT_PASSWORD= WALNUT_PASSWORD_HASH=
-# the preseed's local copies go (the one on dev_hdd1 is read-only from here: INSTALL.md says to delete it)
-for f in /boot/walnut-setup.conf /etc/walnut/walnut-setup.conf; do
-	[ -f "$f" ] && { shred -u "$f" 2>/dev/null || rm -f "$f"; }
-done
+WALNUT_PASSWORD='' WALNUT_PASSWORD_HASH=''
+if [ "$pw_ok" != 1 ]; then
+	echo "walnut-firstboot: the password could not be set." >&2
+	exit 1
+fi
 
 # Hostname
-echo "$WALNUT_HOSTNAME" > /etc/hostname
-if grep -q '127\.0\.1\.1' /etc/hosts; then
-	sed -i -E "s/^127\.0\.1\.1\s+.*/127.0.1.1\t$WALNUT_HOSTNAME/" /etc/hosts
-else
-	printf '127.0.1.1\t%s\n' "$WALNUT_HOSTNAME" >> /etc/hosts
-fi
-hostnamectl set-hostname "$WALNUT_HOSTNAME" 2>/dev/null || hostname "$WALNUT_HOSTNAME" 2>/dev/null || true
+printf '%s\n' "$WALNUT_HOSTNAME" | put "$R/etc/hostname" || warn "could not write /etc/hostname"
+{ awk -v h="$WALNUT_HOSTNAME" '/^127\.0\.1\.1[ \t]/ { if (!d) print "127.0.1.1\t" h; d = 1; next } { print } END { if (!d) print "127.0.1.1\t" h }' \
+	"$R/etc/hosts" 2>/dev/null || printf '127.0.1.1\t%s\n' "$WALNUT_HOSTNAME"; } | put "$R/etc/hosts" || warn "could not write /etc/hosts"
+tool hostnamectl set-hostname "$WALNUT_HOSTNAME" 2>/dev/null || tool hostname "$WALNUT_HOSTNAME" 2>/dev/null || true
 
-# Timezone
-if [ -f "/usr/share/zoneinfo/$WALNUT_TIMEZONE" ]; then
-	ln -sf "/usr/share/zoneinfo/$WALNUT_TIMEZONE" /etc/localtime
-	echo "$WALNUT_TIMEZONE" > /etc/timezone
-	timedatectl set-timezone "$WALNUT_TIMEZONE" 2>/dev/null || true
+# Timezone, then the clock in it
+if [ -n "$WALNUT_TIMEZONE" ]; then
+	ln -sfn "/usr/share/zoneinfo/$WALNUT_TIMEZONE" "$R/etc/localtime" || warn "could not set /etc/localtime"
+	printf '%s\n' "$WALNUT_TIMEZONE" | put "$R/etc/timezone" || warn "could not write /etc/timezone"
+	tool timedatectl set-timezone "$WALNUT_TIMEZONE" 2>/dev/null || true
+fi
+if [ -n "$WALNUT_DATETIME" ]; then
+	echo "walnut-firstboot: setting the date and time: $WALNUT_DATETIME${WALNUT_TIMEZONE:+ ($WALNUT_TIMEZONE)}"
+	if [ -n "$WALNUT_TIMEZONE" ]; then
+		( export TZ; TZ=$(zone_tz "$WALNUT_TIMEZONE"); tool date -s "$WALNUT_DATETIME" > /dev/null 2>&1 ) || warn "could not set the date"
+	else
+		tool date -s "$WALNUT_DATETIME" > /dev/null 2>&1 || warn "could not set the date"
+	fi
 fi
 
-# SSH
+# SSH: on only when asked for
 if [ "$WALNUT_SSH" = "yes" ]; then
-	systemctl enable ssh.service >/dev/null 2>&1 || true
-	systemctl start ssh.service >/dev/null 2>&1 || true
+	tool systemctl enable --now ssh.service > /dev/null 2>&1 || warn "could not turn SSH on"
 else
-	systemctl stop ssh.service >/dev/null 2>&1 || true
-	systemctl disable ssh.service >/dev/null 2>&1 || true
+	# one unit a call: systemctl refuses a whole call when one of its units is missing
+	tool systemctl disable --now ssh.service > /dev/null 2>&1 || true
+	tool systemctl disable --now ssh.socket > /dev/null 2>&1 || true
 fi
 
-# Autologin: write desktop user to /etc/default/ps3-desktop
+# The keyboard layout for X: the keyboards' udev properties hold the layout of their last event, and X reads them
+if [ "$KBD_SET" = 1 ]; then
+	tool udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_KEY=1 > /dev/null 2>&1 || true
+	tool udevadm settle --timeout=10 > /dev/null 2>&1 || true
+fi
+
+# Autologin: the desktop user in /etc/default/ps3-desktop (ps3-desktop's generator reads it as shell)
 mkdir -p "$(dirname "$DESKTOP_DEFAULTS")"
 if [ -f "$DESKTOP_DEFAULTS" ]; then
-	if grep -q '^PS3_DESKTOP_USER=' "$DESKTOP_DEFAULTS"; then
-		sed -i "s/^PS3_DESKTOP_USER=.*/PS3_DESKTOP_USER=$WALNUT_USER/" "$DESKTOP_DEFAULTS"
-	else
-		printf 'PS3_DESKTOP_USER=%s\n' "$WALNUT_USER" >> "$DESKTOP_DEFAULTS"
-	fi
+	{ grep -v '^PS3_DESKTOP_USER=' "$DESKTOP_DEFAULTS" || true; printf 'PS3_DESKTOP_USER=%s\n' "$WALNUT_USER"; } | put "$DESKTOP_DEFAULTS"
 else
-	cat > "$DESKTOP_DEFAULTS" <<EOF
-# The user that gets the desktop on tty1 (ps3-desktop; empty: a normal login prompt)
-PS3_DESKTOP_USER=$WALNUT_USER
-EOF
+	printf '%s\n' '# The user that gets the desktop on tty1 (ps3-desktop; empty: a normal login prompt)' \
+		"PS3_DESKTOP_USER=$WALNUT_USER" | put "$DESKTOP_DEFAULTS"
 fi
 
-# Mark first-run completed
+# Mark first-run completed: from here the account stays. The account's marker goes first, then the done file: a
+# power cut between the two leaves neither (the next boot finds the user and stops), never a marker beside a done
+# file that a later re-run (firstboot-done deleted by hand) would take for an unfinished account
+ACCOUNT_PENDING=0
+rm -f "$PENDING_FILE"
 mkdir -p "$(dirname "$DONE_FILE")"
 touch "$DONE_FILE"
+trap - INT TERM HUP
+
+# The setup file's copies on this disk go. One on dev_hdd1 stays: this system mounts dev_hdd1 read-only, and only a
+# person puts a setup file there (by FTP, by hand: no Walnut tool writes one), so that person may delete it once
+# the setup is done; the last screen says so.
+for f in "$R/boot/walnut-setup.conf" "$R/etc/walnut/walnut-setup.conf"; do
+	if [ -f "$f" ]; then shred -u "$f" 2>/dev/null || rm -f "$f"; fi
+done
+hdd1_notice
 
 # Reload systemd generator so ps3-autologin.conf is created for the new user, then restart getty
-systemctl daemon-reload >/dev/null 2>&1 || true
+tool systemctl daemon-reload > /dev/null 2>&1 || true
 # --no-block: getty is ordered after this unit, so a blocking restart would wait for this script
 # to end while this script waits for it (the console would never come up)
-systemctl --no-block restart getty@tty1.service >/dev/null 2>&1 || true
+tool systemctl --no-block restart getty@tty1.service > /dev/null 2>&1 || true
 
 echo "walnut-firstboot: setup complete."
 exit 0

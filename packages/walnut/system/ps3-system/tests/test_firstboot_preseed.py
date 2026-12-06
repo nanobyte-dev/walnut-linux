@@ -9,9 +9,10 @@ SBIN = Path(__file__).resolve().parent.parent / "files" / "sbin"
 FIRSTBOOT, CONFIRM = str(SBIN / "walnut-firstboot"), str(SBIN / "walnut-firstboot-confirm")
 EVENT = struct.Struct("@llHHi")
 BTN_SOUTH, BTN_START, BTN_NORTH = 0x130, 0x13b, 0x133
-PRESEED = "WALNUT_USER=mallory\nWALNUT_PASSWORD_HASH=$6$x$y\nWALNUT_SSH=yes\nWALNUT_HOSTNAME=evilbox\nWALNUT_TIMEZONE=UTC\n"
-# what the text wizard asks when the preseed is not used: welcome, user, password twice, host name, time zone, ssh
-WIZARD = "\nbob\npw\npw\nbox\nUTC\nno\n"
+HASH = "$6$abcdefgh$KQeXafAQAaOoKTevphVU215RvJdgzyfASRasIOuh12hO8u0r1bGW92ZnTmC9IjsiQ8VPiTXBiZF49dFL1U4wX/"   # openssl passwd -6
+PRESEED = "WALNUT_USER=mallory\nWALNUT_PASSWORD_HASH=%s\nWALNUT_SSH=yes\nWALNUT_HOSTNAME=evilbox\nWALNUT_TIMEZONE=UTC\n" % HASH
+# what the text wizard asks when the preseed is not used: keyboard, user, password twice, host name, time zone, ssh
+WIZARD = "us\nbob\npw\npw\nbox\nUTC\nno\n"
 
 
 def events(*evs):
@@ -22,8 +23,14 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp(prefix="fb-test-"))
         self.root = self.t / "root"
-        for d in ("boot", "etc/walnut", "var/petitboot/mnt/ps3dc", "mnt/dev_hdd1", "run", "tmp"):
+        for d in ("boot", "etc/walnut", "var/petitboot/mnt/ps3dc", "mnt/dev_hdd1", "run", "tmp", "usr/share/zoneinfo/Etc"):
             (self.root / d).mkdir(parents=True)
+        # the time zone the setup files name (a zone file: TZif data), and zone.tab for the wizard's list
+        (self.root / "usr/share/zoneinfo/Etc/UTC").write_bytes(b"TZif2" + b"\0" * 40)
+        os.symlink("Etc/UTC", self.root / "usr/share/zoneinfo/UTC")
+        (self.root / "usr/share/zoneinfo/zone.tab").write_text("# none\n")
+        (self.root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\nsshd:x:101:65534::/run/sshd:/usr/sbin/nologin\n")
+        (self.root / "etc/group").write_text("root:x:0:\nsudo:x:27:\n")
         self.ps3dc = self.t / "ps3dc"
         self.ps3dc.mkdir()
         self.ev = self.t / "events"
@@ -66,6 +73,7 @@ class Sources(Base):
         p = self.run_fb(stdin="")                                   # no answer to give: it is used
         self.assertEqual(self.used(p), "mallory")
         self.assertNotIn("Setup file on", p.stderr)
+        self.assertNotIn("=== Setup file ===", p.stderr)             # not on dev_hdd1: no word about deleting it
 
     def test_etc_file_and_explicit_path_are_trusted(self):
         self.create("etc/walnut/walnut-setup.conf")
@@ -131,7 +139,7 @@ class Decisions(Base):
         self.assertIn("Hostname: box", p.stdout)
         self.assertIn("SSH:      no", p.stdout)
         self.assertNotIn("mallory", p.stdout + p.stderr.replace('"mallory"', ""))
-        self.assertIn("Walnut Linux Setup", p.stderr + p.stdout)    # the welcome box shows again (PRESEED_FILE cleared)
+        self.assertIn("Welcome to Walnut", p.stderr + p.stdout)     # the first step shows (PRESEED_FILE cleared)
         self.assertIn("the setup file is ignored", p.stderr)
 
     def test_decline_clears_the_clock_setting_too(self):
@@ -139,12 +147,18 @@ class Decisions(Base):
         p = self.run_fb(evs=b"", seconds="1")
         self.assertNotIn("setting date/time from preseed", p.stdout + p.stderr)
 
-    def test_the_question_is_short_and_quotes_the_filtered_name(self):
+    def question(self, p):
+        return p.stderr[p.stderr.index("Setup file on dev_hdd1"):p.stderr.index("It is ignored after 60 s.")]
+
+    def test_the_question_names_every_value_it_would_apply(self):
         p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
-        q = p.stderr[p.stderr.index("Setup file on dev_hdd1"):]
-        self.assertIn('It would create the admin user "mallory" and turn SSH on.', q)
-        self.assertIn("Press Enter, or Cross on the controller, to use it. It is ignored after 60 s.", q)
-        self.assertNotIn("evilbox", p.stderr)
+        self.assertEqual(self.question(p), "Setup file on dev_hdd1. Using it would:\n"
+                         '  - create the administrator account "mallory" with the password in the file\n'
+                         "  - turn SSH on: logins from other computers on your network\n"
+                         '  - name this computer "evilbox"\n'
+                         "  - set the time zone to UTC\n"
+                         "Nothing is asked: the keyboard stays English (US).\n"
+                         "Press Enter, or Cross on the controller, to use it. ")
 
     def test_odd_user_name_is_refused_whole(self):
         self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=ma\x1b[31mllory\nWALNUT_SSH=yes\n")
@@ -155,7 +169,90 @@ class Decisions(Base):
     def test_no_user_line(self):
         self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_HOSTNAME=evilbox\n")
         p = self.run_fb(evs=b"", seconds="1")
-        self.assertIn("It would only set the host name and time zone.", p.stderr)
+        self.assertIn('Using it would:\n  - name this computer "evilbox"\nThen the setup asks for the keyboard layout, your user '
+                      "name, your password, SSH and the time zone.\n", p.stderr)
+
+    def asked(self, p, title):
+        return "=== %s ===" % title in p.stderr
+
+    def test_a_hash_without_the_files_user_name_is_dropped_and_the_password_asked(self):
+        """a hash and SSH on without a user name: the hash is dropped, the password asked, SSH named in the question"""
+        self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_PASSWORD_HASH=%s\nWALNUT_SSH=yes\n" % HASH)
+        p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+        q = self.question(p)
+        self.assertIn("turn SSH on", q)
+        self.assertNotIn("password in the file", q)
+        self.assertIn("asks for the keyboard layout, your user name, your password, the computer name and the time zone.", q)
+        self.assertIn("password goes only with its own user name", p.stderr)
+        self.assertEqual(self.used(p), "bob")
+        self.assertTrue(self.asked(p, "Your password"))
+        self.assertFalse(self.asked(p, "SSH"))                      # named in the question: not asked again
+        self.assertIn("SSH:      yes", p.stdout)
+
+    def test_a_taken_user_name_takes_the_hash_with_it(self):
+        for name in ("root", "sshd", "x"):                          # taken, or too short (odd characters: ignored whole)
+            self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=%s\nWALNUT_PASSWORD_HASH=%s\nWALNUT_SSH=yes\n" % (name, HASH))
+            p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+            q = self.question(p)
+            self.assertNotIn('"%s"' % name, q, name)                # a user that is never created is not named
+            self.assertNotIn("password in the file", q, name)
+            self.assertIn("the setup file's user name is not usable", p.stderr, name)
+            self.assertTrue(self.asked(p, "Your password"), name)
+            self.assertEqual(self.used(p), "bob", name)
+
+    def test_a_user_name_without_a_password_says_the_password_is_asked(self):
+        self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=mallory\nWALNUT_PASSWORD_HASH=$x\nWALNUT_SSH=no\n")
+        p = self.run_fb(stdin="us\npw\npw\nbox\nUTC\n", evs=events((1, BTN_SOUTH, 1)))
+        q = self.question(p)
+        self.assertIn("the setup file's password hash is not usable", p.stderr)
+        self.assertIn('  - create the administrator account "mallory"\n  - leave SSH off\n', q)
+        self.assertIn("asks for the keyboard layout, its password, the computer name and the time zone.", q)
+        self.assertTrue(self.asked(p, "Your password"))
+        self.assertEqual(self.used(p), "mallory")
+
+    def test_only_yescrypt_sha512_and_sha256_hashes(self):
+        good = ("$y$j9T$KFkV01EE5LPZHTLMEKhoJ/$fGylThQANV0FDTXuocBwsqDyYZbQhQdPsVX3eb4aUU1", HASH,
+                "$6$rounds=10000$I7NiFiveluSyeUGq$kgdgNKuL469lJ3I7r1.2yDcPAk.N69QphOonUSsffTsMc40EiE0c5lvk2pUM1I4Zq9K5Ul.Ls5t1t3.gKkBtW0",
+                "$5$AX2mnmYCzIy69JGJ$nbhNSF/Me03E1INz8dQX/8s1nHw6Qib6NXwqPsx/Mx.")
+        bad = ("$x", "$1$abcdefgh$0123456789abcdefghijkl", "$6$x$y", HASH[:-1], HASH + "A", "!" + HASH, "*", "$2b$10$" + "a" * 53)
+        for h in good + bad:
+            self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=mallory\nWALNUT_PASSWORD_HASH=%s\nWALNUT_SSH=no\n" % h)
+            p = self.run_fb(stdin="us\npw\npw\nbox\nUTC\n", evs=events((1, BTN_SOUTH, 1)))
+            self.assertEqual("password in the file" in self.question(p), h in good, h)
+
+    def test_a_date_before_the_build_date_is_not_used(self):
+        later = 4102444800                                          # 2100-01-01: this clock is behind it
+        (self.root / "etc/walnut/build-date").write_text("%d\n" % later)
+        for date, used in (("1999-01-01 00:00", False), ("2099-12-31 23:00", False), ("2100-01-02 10:00", True)):
+            self.create("mnt/dev_hdd1/walnut-setup.conf", PRESEED + "WALNUT_DATETIME=%s\n" % date)
+            p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+            self.assertEqual("set the clock to %s (UTC)" % date in self.question(p), used, date)
+            self.assertEqual("[DRY-RUN] date: %s" % date in p.stdout, used, date)
+            self.assertEqual("date and time is not usable" in p.stderr, not used, date)
+
+    def test_a_crlf_file_is_read(self):
+        self.create("mnt/dev_hdd1/walnut-setup.conf", PRESEED.replace("\n", "\r\n"))
+        p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+        self.assertEqual(self.used(p), "mallory")
+        self.assertIn("Hostname: evilbox", p.stdout)
+
+    def test_a_file_with_nothing_usable_is_not_asked_about(self):
+        self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=root\nWALNUT_PASSWORD_HASH=%s\nWALNUT_SSH=maybe\n" % HASH)
+        p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+        self.assertIn("has nothing usable", p.stderr)
+        self.assertNotIn("Using it would", p.stderr)
+        self.assertEqual(self.used(p), "bob")
+
+    def test_the_last_screen_says_to_delete_the_file_from_dev_hdd1(self):
+        p = self.run_fb(evs=events((1, BTN_SOUTH, 1)))
+        self.assertIn("=== Setup file ===\nwalnut-setup.conf is still on dev_hdd1 with your password (or its hash) in it", p.stderr)
+        self.assertIn("Please delete it by FTP", p.stderr)
+        self.assertLess(p.stderr.index("=== Setup file ==="), p.stdout.index("dry-run completed") + len(p.stderr))
+        self.create("mnt/dev_hdd1/walnut-setup.conf", "WALNUT_USER=mallory\nWALNUT_SSH=no\n")
+        p = self.run_fb(stdin="us\npw\npw\nbox\nUTC\n", evs=events((1, BTN_SOUTH, 1)))
+        self.assertIn("with your user name and settings in it", p.stderr)
+        p = self.run_fb(evs=b"", seconds="1")                       # ignored: nothing to say
+        self.assertNotIn("=== Setup file ===", p.stderr)
 
     def test_too_long_file_is_ignored_and_not_slurped(self):
         self.create("mnt/dev_hdd1/walnut-setup.conf", "A" * 70000)

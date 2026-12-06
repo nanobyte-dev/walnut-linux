@@ -63,8 +63,13 @@ run = ["bash", "packages/walnut/system/ps3-system/tests/apt-update-notice-test.s
 
 [[suite]]
 name = "ps3-firstboot"
-what = "walnut-firstboot's setup file in a dry run on a fake root: where it came from, the question, a decline or timeout, the confirm helper's rules"
+what = "walnut-firstboot's setup file in a dry run on a fake root: where it came from, the question naming every value it would apply (checked first), a password only with the file's own user name, yescrypt, SHA-512 and SHA-256 hashes only, the build date as the floor for its date, CRLF files, a decline or timeout, the last screen's word to delete a dev_hdd1 file, the confirm helper's rules"
 run = ["python3", "-I", "packages/walnut/system/ps3-system/tests/test_firstboot_preseed.py"]
+
+[[suite]]
+name = "ps3-firstboot-wizard"
+what = "walnut-firstboot's steps on a fake root with a stand-in whiptail and stand-ins for useradd, chpasswd, setupcon, udevadm, systemctl, date: the keyboard first (setupcon before the password, the old keymap cache gone, a notice without setupcon, another XKB layout and its variant), Back and Esc at every prompt, the time zone from zone.tab, the clock step against the build date, SSH off unless asked, the values' rules (a value holding a newline is refused, under any locale), a setup file's unusable values asked (the keyboard step first whenever a step is asked, nothing asked when the file answers all); the account removed again when the run ends before it is done (useradd or chpasswd failing, a stop, the next boot after a power cut), never a system account; the last screen after a dev_hdd1 file; customize.sh's build date, SSH links and console font; the keyboard packages in the image's list"
+run = ["python3", "-I", "packages/walnut/system/ps3-system/tests/test_firstboot_wizard.py"]
 
 [[suite]]
 name = "ps3-system-r3"
@@ -254,7 +259,7 @@ ci_skip = { "luajit-low-2gb:all" = "needs qemu-ppc64-static and the luajit trees
 
 [[suite]]
 name = "ssdimg"
-what = "the SSD test drive's stamp.py, ps3-imgmap on a fake UFS layer, ps3-vswap's device-mapper backing; ps3-imgmap-boot's maps and tables against ps3-imgmap's; both tools' write guard registration against a model of the kernel's side"
+what = "the SSD test drive's stamp.py (its format, stream, rootfs scan also under Windows's path rules, boot menu and state folder), tools/ssdimg/initrd/init's failure screen (plain words first, 80 columns), ps3-imgmap on a fake UFS layer, ps3-vswap's device-mapper backing; ps3-imgmap-boot's maps and tables against ps3-imgmap's; both tools' write guard registration against a model of the kernel's side"
 run = ["python3", "tools/ssdimg/test_ssdimg.py"]
 
 [[suite]]
@@ -264,7 +269,7 @@ run = ["python3", "packages/walnut/system/ps3-boot/tests/test_kboot.py"]
 
 [[suite]]
 name = "walnut-install"
-what = "system/installer/test_walnut_install.py: the release checks, the USB install's plan, and that only the typed model name confirms a live USB install"
+what = "system/installer/test_walnut_install.py: the release checks (also under Windows's path rules) and the outer SHA256SUMS; the internal install against a model of webMAN's FTP server (connect first, one-sentence network errors, the free space from the LIST reply alone and no other connection, what --force replaces and the typed yes, an interrupted upload, the state a new image clears); check (FTP reads only, the saved LIST trailer), backup, repair and uninstall; what the PS3 sends held to size limits and printable text, no folder removed whose listing failed, backup names any PC can keep, --image only /linux/<name>.img, stamp.py only from beside the installer, the USB install's writes following no link; the USB disk list, size floor and swap, and that only the typed model name confirms a live USB install; the Python version check"
 run = ["python3", "-I", "system/installer/test_walnut_install.py"]
 
 [[suite]]

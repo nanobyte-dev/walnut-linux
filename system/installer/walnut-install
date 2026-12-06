@@ -1,29 +1,83 @@
 #!/usr/bin/env python3
-"""walnut-install: PC installer for Walnut Linux on PlayStation 3.
+"""walnut-install: the PC side of installing Walnut Linux on a PlayStation 3.
 
-Supports two installation targets:
-  internal: streams stamped disk image to dev_hdd0 and boot files to dev_hdd1
-            over webMAN MOD FTP for the Phase B internal install.
-  usb:      partitions a whole USB disk with Petitboot-compatible ext4 and swap,
-            unpacks rootfs, and writes fstab/kboot.conf by PARTUUID.
+  internal   the image to GameOS's internal disk (dev_hdd0) and the boot files to dev_hdd1, over webMAN
+             MOD's FTP server; the PS3's first boot from Petitboot installs the system from them
+  usb        a whole USB disk partitioned (swap and a Petitboot-readable ext4) with the system unpacked on it
+             (a Linux PC only)
+  check      what the PS3 has: webMAN's FTP server, the free space, a Walnut image and its install (reads only)
+  backup     dev_hdd1's boot files, menu and the image's block map, copied to this PC (after the first boot,
+             and after every kernel update)
+  repair     puts them back on dev_hdd1 from the newest backup, when GameOS lost them
+  uninstall  removes what the install wrote, and only Walnut's lines of dev_hdd1's kboot.conf
+
+Runs on Linux and Windows with Python's standard library alone (macOS is untested). It talks to the PS3 only
+through webMAN's FTP server (port 21), and asks it for nothing more than that server gives any client.
 """
-
-import argparse
-import contextlib
-import hashlib
-import os
-import re
-import shutil
-import stat
-import subprocess
 import sys
-import tempfile
-import time
+
+# The oldest Python walnut-install supports: the floor CI's Windows job tests (README.md; its tests also pass
+# on 3.6 and 3.7, measured in python:3.X-slim containers). This check runs on 3.6 and 3.7, which parse the file;
+# an older Python stops at the first f-string with a SyntaxError before it.
+MIN_PYTHON = (3, 8)
+if sys.version_info < MIN_PYTHON:
+    sys.exit("walnut-install needs Python %d.%d or newer, and this is Python %d.%d. Install a newer Python 3 "
+             "(python.org) and run it again." % (MIN_PYTHON + tuple(sys.version_info[:2])))
+
+import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import errno  # noqa: E402
+import ftplib  # noqa: E402
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import posixpath  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import socket  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import time  # noqa: E402
+import uuid as uuidlib  # noqa: E402
 
 SHA256_RE = re.compile(r"^[0-9A-Fa-f]{64}$")
+GIB = 1 << 30
+MIB = 1 << 20
+
+# The free space the internal install needs on dev_hdd0: the image (--size) and FREE_MARGIN. The margin holds
+# walnut-good's copy of the boot files (14.5 MB in 0.1.0), the UFS2 indirect blocks of a 16 GiB file (under
+# 10 MiB), and leaves GameOS room to keep working (its saves, caches and updates) rather than a full disk. It
+# is one whole GiB because webMAN shows the free space in whole GiB rounded down (include/file/file_size.h,
+# free_size()). Default: 16 + 1 = 17, shown as "17 GB", the number every document uses.
+FREE_MARGIN = GIB
+
+# The USB install's disk: the system unpacks to 2311 MiB (0.1.0, measured), about 2.7 GiB on ext4 with the
+# internal install's allowance (plus 1/16 and 256 MiB, stamp.py install); USB_ROOT_MIN adds 1.3 GiB for apt's
+# downloads and unpacked updates. The swap is the internal install's 1 GiB on small disks and 4 GiB from
+# USB_BIG_DISK (a disk sold as 16 GB has 14.9 GiB). USB_MIN: the smallest disk, which a stick sold as 8 GB
+# (7.45 GiB) passes.
+USB_ROOT_MIN = 4 * GIB
+USB_SWAP_SMALL, USB_SWAP_BIG = 1, 4
+USB_BIG_DISK = 14 * GIB
+USB_MIN = USB_ROOT_MIN + USB_SWAP_SMALL * GIB
+
+CONNECT_TIMEOUT = 15        # seconds: a wrong or silent address shows up at once
+
+# the remote paths (the image's own are from --image: stamp.py's state_dir)
+HDD1_KBOOT = "/dev_hdd1/kboot.conf"
+HDD1_BOOT = "/dev_hdd1/linux/boot"
+HDD1_INSTALL = "/dev_hdd1/linux/install"
+NAME_RE = re.compile(r"^[A-Za-z0-9._+-]+$")   # a file name the PS3 lists that may become a file on this PC
 
 
-def generate_disk_id() -> str:
+def plain_name(n):
+    """a file name the installer may read, write or delete: NAME_RE's letters, and not . or .."""
+    return bool(NAME_RE.match(n)) and n not in (".", "..")
+
+
+def generate_disk_id():
     """Generate a random 32-bit DOS disk ID (8 lowercase hex digits).
 
     Excludes 00000000 and the legacy fixed ID 50533301.
@@ -34,7 +88,7 @@ def generate_disk_id() -> str:
             return val
 
 
-def generate_sfdisk_script(disk_id: str, swap_gib: int = 4) -> str:
+def generate_sfdisk_script(disk_id, swap_gib=4):
     """Generate sfdisk partitioning script with DOS label, swap, and root."""
     return (
         "label: dos\n"
@@ -44,19 +98,19 @@ def generate_sfdisk_script(disk_id: str, swap_gib: int = 4) -> str:
     )
 
 
-def get_partition_names(disk: str) -> tuple[str, str]:
+def get_partition_names(disk):
     """Return device paths for partition 1 and partition 2."""
     disk = disk.rstrip("/")
     sep = "p" if disk and disk[-1].isdigit() else ""
     return f"{disk}{sep}1", f"{disk}{sep}2"
 
 
-def generate_mkswap_args(p1: str) -> list[str]:
+def generate_mkswap_args(p1):
     """Return command line arguments for mkswap."""
     return ["mkswap", "-L", "ps3swap", p1]
 
 
-def generate_mkfs_args(p2: str) -> list[str]:
+def generate_mkfs_args(p2):
     """Return command line arguments for Petitboot-compatible mkfs.ext4."""
     return [
         "mkfs.ext4",
@@ -68,7 +122,60 @@ def generate_mkfs_args(p2: str) -> list[str]:
     ]
 
 
-def write_fstab(target_dir: str, disk_id: str) -> None:
+def root_file(root, rel, flags):
+    """an fd for ROOT/REL (REL like 'etc/fstab') in the unpacked system, reached without following a symbolic
+    link: every folder on the way a real folder (made when missing), the file a regular one or missing (made
+    with O_CREAT). The tree is the rootfs just unpacked and this runs as root: a link or device node planted in
+    it must not send a write anywhere else"""
+    def refuse():
+        return ValueError(f"The unpacked system's /{rel} is not a plain file in plain folders (a symbolic link on "
+                          "the way?), so nothing was written to it: this release archive is not as it was built. "
+                          "Download it again.")
+    parts = rel.split("/")
+    try:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        raise refuse()
+    try:
+        for name in parts[:-1]:
+            try:
+                os.mkdir(name, 0o755, dir_fd=fd)
+            except FileExistsError:
+                pass
+            nfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+        try:
+            st = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(st.st_mode):
+                raise refuse()
+        except FileNotFoundError:
+            pass
+        f = os.open(parts[-1], flags | os.O_NOFOLLOW, 0o644, dir_fd=fd)
+    except OSError:   # ELOOP, ENOTDIR: a link or a file where a folder should be
+        raise refuse()
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(os.fstat(f).st_mode):
+        os.close(f)
+        raise refuse()
+    return f
+
+
+def write_root_file(root, rel, data, like=None):
+    """DATA (bytes, or a file object to copy) as ROOT/REL through root_file; LIKE: a file whose times to copy"""
+    with os.fdopen(root_file(root, rel, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), "wb") as f:
+        if isinstance(data, bytes):
+            f.write(data)
+        else:
+            shutil.copyfileobj(data, f, MIB)
+        if like:
+            f.flush()
+            st = os.stat(like)
+            os.utime(f.fileno(), ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def write_fstab(target_dir, disk_id):
     """Write /etc/fstab for the USB install with root and swap by PARTUUID."""
     fstab_content = (
         "# Root on the USB disk (walnut-install usb). The kernel mounts it read-only for the\n"
@@ -78,32 +185,26 @@ def write_fstab(target_dir: str, disk_id: str) -> None:
         f"PARTUUID={disk_id}-01  none  swap   sw,pri=200,noauto 0 0\n"
         "tmpfs                 /tmp  tmpfs  defaults,size=64M 0 0\n"
     )
-    path = os.path.join(target_dir, "etc", "fstab")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(fstab_content)
+    write_root_file(target_dir, "etc/fstab", fstab_content.encode())
 
 
-def update_ps3_boot(target_dir: str, disk_id: str) -> None:
+def update_ps3_boot(target_dir, disk_id):
     """Update or create /etc/default/ps3-boot setting PS3_ROOT_ARGS by PARTUUID."""
-    path = os.path.join(target_dir, "etc", "default", "ps3-boot")
+    rel = "etc/default/ps3-boot"
     root_arg_line = f'PS3_ROOT_ARGS="root=PARTUUID={disk_id}-02 rootfstype=ext4 ro rootwait"'
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
+    if os.path.lexists(os.path.join(target_dir, rel)):
+        with os.fdopen(root_file(target_dir, rel, os.O_RDONLY), "r", encoding="utf-8") as f:
+            content = f.read(65536)
         if re.search(r"^PS3_ROOT_ARGS=.*", content, flags=re.MULTILINE):
             new_content = re.sub(r"^PS3_ROOT_ARGS=.*", root_arg_line, content, flags=re.MULTILINE)
         else:
             new_content = content.rstrip("\n") + "\n" + root_arg_line + "\n"
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new_content)
     else:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(root_arg_line + "\n")
+        new_content = root_arg_line + "\n"
+    write_root_file(target_dir, rel, new_content.encode("utf-8"))
 
 
-def kboot_lines(release: str, disk_id: str, kernel_args: str, safe_words=()) -> list[str]:
+def kboot_lines(release, disk_id, kernel_args, safe_words=()):
     """The USB install's Petitboot entries: walnut-usb, then walnut-usb-safe (the same kernel with the
     safe arguments at its end; none without them). Labels of their own: Petitboot keys its default
     on the label alone, so they must differ from dev_hdd1's walnut and walnut-safe (the internal
@@ -116,7 +217,7 @@ def kboot_lines(release: str, disk_id: str, kernel_args: str, safe_words=()) -> 
     return lines
 
 
-def read_safe_args(target_dir: str, stamp_mod) -> list[str]:
+def read_safe_args(target_dir, stamp_mod):
     """The safe entry's arguments from the unpacked system's /usr/share/ps3-boot/safe.args (the ps3-boot
     package's, which writes this menu on later kernel updates), parsed by stamp.py's safe_args_words.
     Read only as a regular file reached without a symbolic link (the tree is the rootfs just unpacked,
@@ -140,17 +241,38 @@ def read_safe_args(target_dir: str, stamp_mod) -> list[str]:
     return stamp_mod.safe_args_words(data.decode("utf-8", errors="replace"))
 
 
-def write_kboot_conf(target_dir: str, release: str, disk_id: str, kernel_args: str, safe_words=()) -> None:
+def write_kboot_conf(target_dir, release, disk_id, kernel_args, safe_words=()):
     """Write /etc/kboot.conf with the walnut-usb entry and, with SAFE_WORDS, walnut-usb-safe."""
-    path = os.path.join(target_dir, "etc", "kboot.conf")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("# Petitboot boot menu (Walnut USB install)\n")
-        for line in kboot_lines(release, disk_id, kernel_args, safe_words):
-            f.write(line + "\n")
+    text = "# Petitboot boot menu (Walnut USB install)\n" + "".join(
+        line + "\n" for line in kboot_lines(release, disk_id, kernel_args, safe_words))
+    write_root_file(target_dir, "etc/kboot.conf", text.encode("utf-8"))
 
 
-def verify_release_dir(release_dir: str, need_initrd: bool = True) -> dict:
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(MIB), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sums_entries(path):
+    """(sha256, name) of each line of a SHA256SUMS file; a line that isn't '<sha256>  <file>' is refused"""
+    out = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2 or not SHA256_RE.match(parts[0]):
+                raise ValueError(f"{os.path.basename(path)} has a line that is not '<sha256>  <file>': {line[:80]!r}")
+            name = parts[1].lstrip("*").strip()
+            out.append((parts[0].lower(), name[2:] if name.startswith("./") else name))
+    return out
+
+
+def verify_release_dir(release_dir, need_initrd=True):
     """Verify all checksums in SHA256SUMS and identify required release files."""
     if not os.path.isdir(release_dir):
         raise ValueError(f"Release directory not found: {release_dir}")
@@ -159,33 +281,17 @@ def verify_release_dir(release_dir: str, need_initrd: bool = True) -> dict:
     if not os.path.isfile(sha256sums_path):
         raise ValueError(f"SHA256SUMS not found in release directory: {release_dir}")
 
-    with open(sha256sums_path, "r", encoding="utf-8") as f:
-        lines = f.readlines()
-
     verified_files = []
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(None, 1)
-        if len(parts) != 2 or not SHA256_RE.match(parts[0]):
-            raise ValueError(f"SHA256SUMS has a line that is not '<sha256>  <file>': {line[:80]!r}")
-        expected_hash = parts[0]
-        fname = parts[1].lstrip("*").strip()
-        if fname.startswith("./"):
-            fname = fname[2:]
-        if not fname or os.path.isabs(fname) or ".." in fname.split("/"):
+    for expected_hash, fname in sums_entries(sha256sums_path):
+        # the names are POSIX paths below the release on every PC: no root, drive, backslash or ..
+        if (not fname or fname.startswith("/") or "\\" in fname or ":" in fname or os.path.isabs(fname)
+                or ".." in fname.split("/")):
             raise ValueError(f"SHA256SUMS lists a path outside the release directory: {fname[:80]!r}")
         fpath = os.path.join(release_dir, fname)
         if not os.path.isfile(fpath):
             raise ValueError(f"Missing file listed in SHA256SUMS: {fname}")
-
-        h = hashlib.sha256()
-        with open(fpath, "rb") as bf:
-            while chunk := bf.read(1048576):
-                h.update(chunk)
-        actual_hash = h.hexdigest()
-        if actual_hash.lower() != expected_hash.lower():
+        actual_hash = file_sha256(fpath)
+        if actual_hash != expected_hash:
             raise ValueError(f"Checksum mismatch for {fname}: expected {expected_hash}, got {actual_hash}")
         verified_files.append(fname)
 
@@ -195,8 +301,10 @@ def verify_release_dir(release_dir: str, need_initrd: bool = True) -> dict:
 
     def listed(d):
         """the names in directory d that SHA256SUMS lists (and so were checked above): the rootfs, kernel,
-        initrd and args file come from these and nothing else in the directory"""
-        return [f for f in sorted(os.listdir(d)) if os.path.relpath(os.path.join(d, f), release_dir) in verified]
+        initrd and args file come from these and nothing else in the directory. SHA256SUMS's names are POSIX
+        paths; relpath answers with this PC's separator (a backslash on Windows)"""
+        return [f for f in sorted(os.listdir(d))
+                if os.path.relpath(os.path.join(d, f), release_dir).replace(os.sep, "/") in verified]
 
     # The release archive is laid out like the two disks (stamp.py prepare): the system in
     # dev_hdd1/linux/install/, the boot files in dev_hdd1/linux/boot/. A flat directory works too.
@@ -271,7 +379,29 @@ def verify_release_dir(release_dir: str, need_initrd: bool = True) -> dict:
     }
 
 
-def get_root_device(mounts_content: str = None) -> str:
+def check_outer_sums(release_dir):
+    """The downloaded release tar against the SHA256SUMS beside it, when both sit next to the unpacked folder
+    (walnut-VERSION.tar unpacks into walnut-VERSION/). That SHA256SUMS is the one SHA256SUMS.asc signs: this
+    catches a damaged or swapped download, the signature check (README.TXT) proves where it came from.
+    True when checked, None when there is nothing to check; a mismatch is refused."""
+    rd = os.path.abspath(release_dir)
+    parent, tar = os.path.dirname(rd), os.path.basename(rd) + ".tar"
+    sums = os.path.join(parent, "SHA256SUMS")
+    if not os.path.isfile(sums) or not os.path.isfile(os.path.join(parent, tar)):
+        return None
+    want = [h for h, name in sums_entries(sums) if name == tar]
+    if not want:
+        return None
+    if file_sha256(os.path.join(parent, tar)) != want[0]:
+        raise ValueError(f"{tar} doesn't match the SHA256SUMS next to it: the download is damaged or not the "
+                         "release's. Download the release again.")
+    print(f">> {tar} matches the SHA256SUMS next to it (README.TXT shows how to check its signature too)")
+    return True
+
+
+# --- the USB install's disk ---------------------------------------------------------------------
+
+def get_root_device(mounts_content=None):
     """Return the device path of the root filesystem '/' from mounts."""
     if mounts_content is None:
         try:
@@ -286,15 +416,74 @@ def get_root_device(mounts_content: str = None) -> str:
     return ""
 
 
-def check_usb_disk(disk: str, cmd_runner=None, mounts_text=None) -> dict:
+class DiskToolError(Exception):
+    """lsblk (or another of the PC's disk tools) failed: main says so in a sentence"""
+
+
+def run_cmd(cmd):
+    """a command's output; a failure is a DiskToolError naming it (main turns it into a sentence)"""
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    except OSError as e:
+        raise DiskToolError(f"{cmd[0]}: {e.strerror or e}")
+    if res.returncode != 0:
+        raise DiskToolError(f"Command {' '.join(cmd)} failed: {res.stderr.strip()}")
+    return res.stdout
+
+
+def human_size(n):
+    """a disk's size as the PC and the box say it: '14.9 GiB (16.0 GB)'"""
+    return "%.1f GiB (%.1f GB)" % (n / GIB, n / 1e9)
+
+
+def list_usb_disks(cmd_runner=None):
+    """the whole disks on USB (lsblk's JSON), each {disk, model, serial, bytes}"""
+    out = (cmd_runner or run_cmd)(["lsblk", "-J", "-b", "-d", "-o", "NAME,TYPE,TRAN,SIZE,MODEL,SERIAL"])
+    try:
+        devs = json.loads(out).get("blockdevices") or []
+    except ValueError:
+        raise DiskToolError("lsblk's list of disks is not JSON")
+    disks = []
+    for d in devs:
+        if not isinstance(d, dict) or str(d.get("type") or "").lower() != "disk" \
+                or str(d.get("tran") or "").lower() != "usb":
+            continue
+        name = str(d.get("name") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            continue
+        try:
+            size = int(d.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        disks.append({"disk": "/dev/" + name, "model": str(d.get("model") or "").strip(),
+                      "serial": str(d.get("serial") or "").strip(), "bytes": size})
+    return disks
+
+
+def pick_usb_disk(disks, input_fn=None):
+    """the disk the person picks by its number from DISKS; nothing picked stops here"""
+    if not disks:
+        raise ValueError("No USB disk found. Plug the disk in, wait a few seconds and run this again "
+                         "(or name it with --disk).")
+    print(">> USB disks on this PC:")
+    for i, d in enumerate(disks, 1):
+        print("   %d. %s  %s  %s" % (i, d["disk"], d["model"] or "(no model name)", human_size(d["bytes"])))
+    try:
+        answer = (input_fn or input)("Type the number of the disk to install Walnut on (everything on it is erased), "
+                          "or press Enter to stop: ").strip()
+    except EOFError:
+        answer = ""
+    if not answer:
+        sys.exit("!! Stopped: no disk picked, nothing was written.")
+    if not answer.isdigit() or not 1 <= int(answer) <= len(disks):
+        sys.exit(f"!! Stopped: {answer!r} is not one of the numbers above, nothing was written.")
+    return disks[int(answer) - 1]["disk"]
+
+
+def check_usb_disk(disk, cmd_runner=None, mounts_text=None):
     """Validate that disk is a whole disk on USB transport, unmounted, and not root."""
     if cmd_runner is None:
-        def default_runner(cmd):
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if res.returncode != 0:
-                raise RuntimeError(f"Command {' '.join(cmd)} failed: {res.stderr.strip()}")
-            return res.stdout
-        cmd_runner = default_runner
+        cmd_runner = run_cmd
 
     if mounts_text is None:
         try:
@@ -338,7 +527,7 @@ def check_usb_disk(disk: str, cmd_runner=None, mounts_text=None) -> dict:
             parents = cmd_runner(["lsblk", "-nso", "NAME", root_dev]).split()
         except Exception:
             parents = []
-        if disk_base in [n.strip("`|-\u2502\u251c\u2514\u2500 ") for n in parents]:
+        if disk_base in [n.strip("`|-│├└─ ") for n in parents]:
             raise ValueError(f"{disk} is the PC root disk (holds {root_dev}); refusing to write")
 
     # 4. Mounted check (disk itself or any of its partitions)
@@ -357,16 +546,35 @@ def check_usb_disk(disk: str, cmd_runner=None, mounts_text=None) -> dict:
     model = cmd_runner(["lsblk", "-dno", "MODEL", disk]).strip()
     serial = cmd_runner(["lsblk", "-dno", "SERIAL", disk]).strip()
     size = cmd_runner(["lsblk", "-dno", "SIZE", disk]).strip()
+    try:
+        size_bytes = int(cmd_runner(["lsblk", "-bdno", "SIZE", disk]).strip())
+    except ValueError:
+        raise ValueError(f"lsblk gave no size for {disk}")
 
     return {
         "disk": disk,
         "model": model,
         "serial": serial,
         "size": size,
+        "bytes": size_bytes,
     }
 
 
-def confirm_usb_disk(disk_info: dict, dry_run: bool = False) -> bool:
+def usb_swap_gib(disk_bytes, asked=None):
+    """the swap partition's size in GiB for a disk of DISK_BYTES (ASKED: --swap-gib); a disk too small for
+    Walnut, or a swap that leaves the system too little, is refused before anything is written"""
+    if disk_bytes < USB_MIN:
+        raise ValueError("This disk has %s; Walnut's USB install needs at least %d GiB (a disk sold as 8 GB or "
+                         "bigger). Nothing was written." % (human_size(disk_bytes), USB_MIN // GIB))
+    swap = asked if asked is not None else (USB_SWAP_BIG if disk_bytes >= USB_BIG_DISK else USB_SWAP_SMALL)
+    if swap < 0 or disk_bytes - swap * GIB - MIB < USB_ROOT_MIN:
+        raise ValueError("With --swap-gib %d the system gets %.1f GiB of this disk, under the %d GiB it needs: "
+                         "a smaller --swap-gib (1 is enough). Nothing was written."
+                         % (swap, max(0, disk_bytes - swap * GIB - MIB) / GIB, USB_ROOT_MIN // GIB))
+    return swap
+
+
+def confirm_usb_disk(disk_info, dry_run=False):
     """Display disk information and require the typed model name. No option, argument or
     environment variable skips it; only dry_run returns without asking (it writes nothing)."""
     disk = disk_info["disk"]
@@ -404,33 +612,31 @@ def get_stamp_module():
     if _stamp_module is not None:
         return _stamp_module
 
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
-        os.path.normpath(os.path.join(script_dir, "lib", "stamp.py")),  # the release archive
-        os.path.normpath(os.path.join(script_dir, "..", "..", "tools", "ssdimg", "stamp.py")),  # system/installer/
-        os.path.normpath(os.path.join(os.getcwd(), "tools", "ssdimg", "stamp.py")),
-        os.path.normpath(os.path.join(script_dir, "stamp.py")),
-    ]
+    # Only from where walnut-install itself is (its real path, links resolved): never from the current folder
+    # or Python's path, where anyone could leave a stamp.py (and the USB install runs this as root)
+    script_dir = os.path.dirname(os.path.realpath(__file__))
+    candidates = [os.path.join(script_dir, "lib", "stamp.py")]  # the release archive
+    # the repository's copy only when this is the repository's system/installer/walnut-install (an unpacked release
+    # missing its lib/ must not reach two folders up, e.g. /tmp/tools/ for one unpacked in /tmp/x/)
+    repo = os.path.dirname(os.path.dirname(script_dir))
+    if (os.path.basename(script_dir) == "installer" and os.path.basename(os.path.dirname(script_dir)) == "system"
+            and os.path.exists(os.path.join(repo, ".git"))):
+        candidates.append(os.path.join(repo, "tools", "ssdimg", "stamp.py"))
     for path in candidates:
         if os.path.isfile(path):
             import importlib.util
             spec = importlib.util.spec_from_file_location("stamp", path)
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules["stamp"] = mod
-                spec.loader.exec_module(mod)
-                _stamp_module = mod
-                return _stamp_module
-    try:
-        import stamp
-        _stamp_module = stamp
-        return _stamp_module
-    except ImportError:
-        raise RuntimeError("Could not find tools/ssdimg/stamp.py")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["stamp"] = mod
+            spec.loader.exec_module(mod)
+            _stamp_module = mod
+            return _stamp_module
+    sys.exit("!! lib/stamp.py, the installer's other half, is missing next to walnut-install: unpack the "
+             "release again.")
 
 
 class DryRunFTP:
-    """Mock FTP implementation for dry-run of stamp.py install."""
+    """Mock FTP implementation for dry-run of stamp.py install. Remote paths are POSIX on every PC."""
     current_target_size = 16 * 1024 * 1024 * 1024
 
     def __init__(self, *args, **kwargs):
@@ -459,10 +665,9 @@ class DryRunFTP:
     def size(self, path):
         if path in self.files:
             return self.files[path]
-        base = os.path.basename(path)
+        base = posixpath.basename(path)
         if base in self.files:
             return self.files[base]
-        import ftplib
         raise ftplib.error_perm("550 File not found")
 
     def storbinary(self, cmd, f, blocksize=262144, callback=None):
@@ -472,36 +677,42 @@ class DryRunFTP:
             size = getattr(DryRunFTP, "current_target_size", 16 * 1024 * 1024 * 1024)
             f.done = size
             self.files[name] = size
-            full_path = os.path.join(self.cwd_dir, name)
-            self.files[full_path] = size
+            self.files[posixpath.join(self.cwd_dir, name)] = size
             print(f">> [dry-run] FTP {cmd} (streamed stamped image, {size} bytes)")
         else:
             data = f.read()
             self.files[name] = len(data)
-            full_path = os.path.join(self.cwd_dir, name)
-            self.files[full_path] = len(data)
+            self.files[posixpath.join(self.cwd_dir, name)] = len(data)
             print(f">> [dry-run] FTP {cmd} ({len(data)} bytes)")
 
-    def retrbinary(self, cmd, callback):
-        import ftplib
+    def retrbinary(self, cmd, callback, blocksize=8192, rest=None):
         raise ftplib.error_perm("550 File not found")
+
+    def retrlines(self, cmd, callback=None):
+        return "226 Transfer complete (dry-run)"
+
+    def nlst(self, *args):
+        return []
 
     def delete(self, path):
         self.files.pop(path, None)
-        self.files.pop(os.path.basename(path), None)
+        self.files.pop(posixpath.basename(path), None)
 
     def rename(self, src, dst):
-        val = self.files.pop(src, self.files.pop(os.path.basename(src), 0))
+        val = self.files.pop(src, self.files.pop(posixpath.basename(src), 0))
         self.files[dst] = val
-        self.files[os.path.basename(dst)] = val
+        self.files[posixpath.basename(dst)] = val
         print(f">> [dry-run] FTP rename {src} -> {dst}")
+
+    def rmd(self, path):
+        print(f">> [dry-run] FTP rmdir: {path}")
 
     def quit(self):
         print(">> [dry-run] FTP quit")
 
 
 @contextlib.contextmanager
-def mock_ftp_for_dry_run(stamp_mod, target_size: int):
+def mock_ftp_for_dry_run(stamp_mod, target_size):
     old_ftp = stamp_mod.ftplib.FTP
     DryRunFTP.current_target_size = target_size
     stamp_mod.ftplib.FTP = DryRunFTP
@@ -511,40 +722,424 @@ def mock_ftp_for_dry_run(stamp_mod, target_size: int):
         stamp_mod.ftplib.FTP = old_ftp
 
 
-def cmd_internal(args):
-    """Execute the internal install subcommand."""
-    host = args.host or os.environ.get("PS3_IP")
-    if not host:
-        sys.exit("!! Error: PS3 host required (provide --host <ip/name> or set $PS3_IP)")
+# --- talking to the PS3 ---------------------------------------------------------------------------
+# Every command connects first, before any slow local work, so a wrong address is found at once. FTP is the
+# only way in (never webMAN's web server: a query on its status page is a fan command). What the commands
+# read: SIZE, RETR of small files, NLST, and LIST (webMAN's reply to it carries the free space); in webMAN's
+# include/ftp.h these only open, stat and read. What reaches main as an exception is said in one sentence
+# there (plain_error).
 
+STAGE = "connect"   # what the command is doing, for the error message: connect, then the command's own steps
+
+
+def me():
+    """the installer's command as typed on this PC (README.TXT's spelling)"""
+    return "py walnut-install" if sys.platform == "win32" else "python3 walnut-install"
+
+
+def gb(n):
+    """bytes as the PS3 counts GB (the XMB and webMAN divide by 1024s): '17 GB', '3.2 GB'"""
+    v = n / GIB
+    return "%d GB" % v if v == int(v) else "%.1f GB" % v
+
+
+def need_host(args):
+    if not args.host:
+        sys.exit("!! Give the PS3's IP address with --host (the XMB shows it under Settings, Network Settings, "
+                 "Settings and Connection Status List).")
+
+
+def open_ftp(args, timeout=CONNECT_TIMEOUT):
+    """(an FTP session with the PS3, its greeting): DryRunFTP for --dry-run"""
+    global STAGE
+    STAGE = "connect"
+    need_host(args)
+    ftp = DryRunFTP() if getattr(args, "dry_run", False) else get_stamp_module().limit_replies(ftplib.FTP())
+    print(f">> Connecting to the PS3 at {args.host} (FTP, port {args.port})...")
+    ftp.connect(args.host, args.port, timeout=timeout)
+    welcome = ftp.getwelcome() or ""
+    ftp.login(args.user, args.password)
+    return ftp, welcome
+
+
+def remote_size(ftp, path):
+    """a file's size on the PS3, None when it isn't there (webMAN answers 550)"""
+    try:
+        return ftp.size(path)
+    except ftplib.error_perm:
+        return None
+
+
+# What the PS3 may send: nothing it answers is read past these. A planted file or a server that isn't webMAN
+# can't fill this PC's memory or disk; past a limit the command stops with a sentence (TooBig, in main).
+SMALL_LIMIT = 64 << 10       # kboot.conf, state, boot.map.sha256, install.conf/.done: a few hundred bytes each
+MAP_LIMIT = 64 << 20         # boot.map: ps3-imgmap-boot (the initramfs's reader) refuses one of 64 MiB
+BOOT_FILE_LIMIT = 64 << 20   # a kernel or initramfs (0.1.0: 12 MB and 2.3 MB)
+BACKUP_LIMIT = 256 << 20     # a whole backup
+LIST_LIMIT = 10000           # names or lines in a listing (dev_hdd0's top folder: a few dozen)
+
+
+class TooBig(Exception):
+    """the PS3 sent more than any real file or listing of Walnut's can be"""
+
+
+def clean(text, limit=200):
+    """what a server said, fit for this terminal: printable ASCII only (no control characters or escape
+    sequences reach it), and at most LIMIT characters"""
+    text = str(text).replace("\r", " ").replace("\n", " ")
+    return "".join(c if " " <= c <= "~" else "?" for c in text)[:limit]
+
+
+def too_big(what, limit):
+    return TooBig(f"{what} on the PS3 is bigger than {limit >> 10} KiB, more than Walnut's ever is, so it was not "
+                  "read. Is something other than webMAN MOD answering at this address, or did something replace "
+                  "the file?" if limit < MIB else
+                  f"{what} on the PS3 is bigger than {limit >> 20} MiB, more than Walnut's ever is, so it was not "
+                  "read. Is something other than webMAN MOD answering at this address, or did something replace "
+                  "the file?")
+
+
+def retr(ftp, path, write, limit):
+    """RETR PATH into WRITE, stopping with TooBig past LIMIT bytes; the bytes taken"""
+    got = [0]
+
+    def take(data):
+        got[0] += len(data)
+        if got[0] > limit:
+            raise too_big(path, limit)
+        write(data)
+    ftp.retrbinary("RETR " + path, take)
+    return got[0]
+
+
+def read_remote(ftp, path, limit=SMALL_LIMIT):
+    """a file's bytes from the PS3 (at most LIMIT), None when it isn't there"""
+    buf = io.BytesIO()
+    try:
+        retr(ftp, path, buf.write, limit)
+    except ftplib.error_perm:
+        return None
+    return buf.getvalue()
+
+
+def list_remote(ftp, path):
+    """the names in a folder on the PS3 (NLST, at most LIST_LIMIT), without . and ..; None when the listing was
+    refused or failed, so a caller can tell 'empty' from 'unknown'. (webMAN lists a missing folder as empty.)"""
+    names = []
+
+    def take(line):
+        if len(names) >= LIST_LIMIT:
+            raise TooBig(f"The PS3's listing of {path} has more than {LIST_LIMIT} names, more than Walnut's folders "
+                         "ever hold, so it was not read. Is something other than webMAN MOD answering at this "
+                         "address?")
+        names.append(line)
+    try:
+        ftp.retrlines("NLST " + path, take)
+    except ftplib.Error:
+        return None
+    out = []
+    for n in names:
+        n = posixpath.basename(n.strip().rstrip("/"))   # a server may answer with paths
+        if n and n not in (".", ".."):
+            out.append(n)
+    return out
+
+
+def list_reply(ftp, path):
+    """(the last line of webMAN's reply closing a LIST of PATH, None) or (None, why not). For a path other than
+    / webMAN ends the listing with '226 [/dev_hdd0] [ 101.4 GB free CPU: 62C | RSX: 58C]' (include/ftp.h, the
+    LIST command, webMAN-MOD at 9e2952e1): the free space of the disk the path is on"""
+    n = [0]
+
+    def count(line):
+        n[0] += 1
+        if n[0] > LIST_LIMIT:
+            raise TooBig(f"The PS3's listing of {path} has more than {LIST_LIMIT} lines, more than a real one, so "
+                         "it was not read. Is something other than webMAN MOD answering at this address?")
+    try:
+        reply = ftp.retrlines("LIST " + path, count)
+    except (ftplib.Error, OSError, EOFError) as e:
+        return None, "the listing of %s failed: %s" % (path, clean(str(e).strip(), 100) or e.__class__.__name__)
+    lines = (reply or "").strip().splitlines()
+    return (clean(lines[-1].strip()), None) if lines else (None, "webMAN didn't answer the listing")
+
+
+# webMAN's free_size() (include/file/file_size.h): " %'d.%i %s", the integer GiB (or MiB below 1 GiB) with ',' between thousands
+# (printf.c, printsep), a "decimal" that is (MiB % 1024) / 100 (0 to 10, not a fraction), and STR_GBFREE or
+# STR_MBFREE ("GB free", "MB free"; a language file may translate them). Only the integer and the unit's first
+# letter are read: the free space is at least that many GiB. Anything else: no number.
+FREE_RE = r"([0-9][0-9,]*)\.[0-9]+\s*([A-Za-z])"
+
+
+def free_bytes(number, unit):
+    n = int(number.replace(",", ""))
+    if unit in "Gg":
+        return n * GIB
+    if unit in "Mm":
+        return n * MIB
+    return None
+
+
+def free_from_list_reply(reply):
+    """dev_hdd0's free space from webMAN's reply closing a LIST of /dev_hdd0"""
+    m = re.search(r"\[/dev_hdd0/?\]\s*\[\s*" + FREE_RE, reply or "")
+    return free_bytes(m.group(1), m.group(2)) if m else None
+
+
+def free_space(ftp):
+    """(dev_hdd0's free bytes or None, why there is no number or None, the LIST reply's last line or None), from
+    webMAN's reply to a LIST of /dev_hdd0, its only source"""
+    reply, why = list_reply(ftp, "/dev_hdd0")
+    n = free_from_list_reply(reply)
+    if n is None and why is None:
+        why = "its reply to a listing has no free space: '%s'" % clean(reply or "", 100)
+    return n, why, reply
+
+
+def parse_state(data):
+    """dev_hdd1's /linux/<name>/state: {kind, uuid}, None when there is none"""
+    if data is None:
+        return None
+    w = data.decode("ascii", errors="replace").split()
+    return {"kind": w[0] if w else "", "uuid": w[1] if len(w) > 1 else ""}
+
+
+def parse_manifest(data):
+    """an install manifest (install.conf or install.done): its fields, image_size as a number; None when there is
+    none. Read only to describe what is on the PS3 (the initramfs checks the manifest's own sha256)"""
+    if data is None:
+        return None
+    m = {}
+    for line in data.decode("ascii", errors="replace").splitlines():
+        k, _, v = line.partition(" ")
+        m.setdefault(k, v.strip())
+    try:
+        m["image_size"] = int(m.get("image_size", ""))
+    except ValueError:
+        m["image_size"] = None
+    return m
+
+
+def survey(ftp, image):
+    """what the PS3 holds of the install of IMAGE (reads only)"""
+    sd = "/dev_hdd1" + get_stamp_module().state_dir(image)
+    return {
+        "image": remote_size(ftp, "/dev_hdd0" + image),
+        "state": parse_state(read_remote(ftp, sd + "/state")),
+        "map": remote_size(ftp, sd + "/boot.map"),
+        "conf": parse_manifest(read_remote(ftp, HDD1_INSTALL + "/install.conf")),
+        "done": parse_manifest(read_remote(ftp, HDD1_INSTALL + "/install.done")),
+        "good": list_remote(ftp, get_stamp_module().GOOD_DIR),
+        "rootfs": remote_size(ftp, HDD1_INSTALL + "/rootfs.tar.xz"),
+        "kboot": read_remote(ftp, HDD1_KBOOT),
+    }
+
+
+def what_is_there(s, image):
+    """What replacing the image would erase:
+      none        no image
+      uploaded    a whole upload whose manifest went last, no first boot started on it: nothing of the person's
+      partial     an upload that stopped before the end, so nothing of the person's: the image fits no manifest;
+                  or nothing else of an install exists (the image goes first); or the image's state is gone while
+                  the rest of an install is there (stamp.py install deletes the state only once a new image is
+                  whole, and only a first boot writes it again)
+      installing  the first boot started installing it and didn't finish
+      installed   anything else: a system with the person's files, or a case that can't be told apart from one
+                  (dev_hdd1 lost); the strong wording is the safe one"""
+    img = s["image"]
+    if img is None:
+        return "none"
+    conf = s["conf"] if s["conf"] and s["conf"].get("image") == image else None
+    done = s["done"] if s["done"] and s["done"].get("image") == image else None
+    st = s["state"]
+    if conf and img == conf.get("image_size") and not (st and st.get("uuid") == conf.get("uuid")):
+        return "uploaded"
+    manifests = [m for m in (conf, done) if m]
+    if manifests and all(img != m.get("image_size") for m in manifests):
+        return "partial"
+    if not st:
+        if not (conf or done or s["map"] is not None or s["good"]):
+            return "partial"
+        if done or s["map"] is not None or (s["conf"] is None and s.get("rootfs") is not None):
+            return "partial"
+    return "installing" if st and st.get("kind") == "installing" else "installed"
+
+
+def describe(kind, s, image):
+    """one line for 'check': what the PS3 has"""
+    img = s["image"]
+    return {
+        "none": f"no Walnut image ({image} is not on dev_hdd0).",
+        "uploaded": f"a Walnut image of {gb(img or 0)}, uploaded and waiting for its first boot (pick walnut in Petitboot).",
+        "partial": f"a Walnut upload that stopped before the end ({gb(img or 0)} image); nothing of yours is in it.",
+        "installing": "a Walnut system whose first boot didn't finish installing it.",
+        "installed": f"an installed Walnut system ({gb(img or 0)} image).",
+    }[kind]
+
+
+def refusal(kind, s):
+    """why install stops without --force, and what to do"""
+    img = s["image"] or 0
+    return {
+        "partial": f"The PS3 already has a Walnut upload that stopped before the end ({gb(img)} image), and "
+                   "nothing of yours is in it. Run the same command again with --force added to start over.",
+        "uploaded": "The PS3 already has a Walnut image that was uploaded but never booted, so nothing of yours is in "
+                    "it. To install it as it is, boot the PS3 into Petitboot and pick walnut. To upload it again, run "
+                    "the same command with --force added.",
+        "installing": "Walnut's first boot on this PS3 started installing the system and didn't finish: picking "
+                      "walnut in Petitboot again finishes it. To start over instead, run the same command with "
+                      "--force added.",
+        "installed": "Walnut is already installed on this PS3. Installing it again erases that system, including "
+                     "your files in it; to update it, run 'sudo apt full-upgrade' on the PS3 instead. To install "
+                     "again anyway, run the same command with --force added.",
+    }[kind]
+
+
+def force_warning(kind, s):
+    """what --force erases, said before the typed yes"""
+    return {
+        "partial": f"This replaces the unfinished Walnut upload on the PS3 ({gb(s['image'] or 0)} image); nothing "
+                   "of yours is in it.",
+        "uploaded": "This replaces the Walnut image on the PS3 that was uploaded but never booted; nothing of yours "
+                    "is in it.",
+        "installing": "This erases the Walnut system on this console whose first boot didn't finish.",
+        "installed": "This erases the Walnut system on this console, including your files in it.",
+    }[kind]
+
+
+def ask_yes(text, input_fn=None):
+    """TEXT, then a typed yes or a stop; nothing but 'yes' goes on"""
+    print("\n!! " + text)
+    try:
+        answer = (input_fn or input)("Type yes to go on: ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer != "yes":
+        sys.exit("!! Stopped: nothing was changed on the PS3.")
+
+
+def space_check(free, why, need, size_bytes, old=0):
+    """refuses when the PS3 has too little free space; an unknown free space (WHY) is a warning. OLD: the size of
+    the image this upload replaces (STOR truncates it first, so its space counts as free)"""
+    if free is None:
+        print(f"!! Couldn't read the PS3's free space from webMAN ({why}). Check by hand that its internal disk "
+              f"has {gb(need)} free (XMB: Settings, System Settings, System Information); going on.")
+        return
+    print(f">> Free space on the PS3's internal disk: {gb(free)}; this install needs {gb(need)}.")
+    if free < need:
+        less = f", less the {gb(old)} of the image it replaces" if old else ""
+        sys.exit(f"!! The PS3's internal disk has {gb(free)} free and Walnut needs {gb(need)} (the "
+                 f"{gb(size_bytes)} image and {gb(FREE_MARGIN)} to spare{less}). Free some space in GameOS, or pick "
+                 "a smaller image with --size (the system itself takes about 3 GB), then run this again.")
+
+
+# --- the commands ----------------------------------------------------------------------------------
+
+def cmd_check(args):
+    """what the PS3 has, without writing anything to it"""
     stamp_mod = get_stamp_module()
     size_bytes = stamp_mod.parse_size(args.size)
+    ftp, welcome = open_ftp(args)
+    print(f">> FTP server: {clean(welcome)}")
+    if "webman" not in welcome.lower():
+        print("!! That doesn't look like webMAN MOD's FTP server, which the installer is made for.")
+    s = survey(ftp, args.image)
+    free, why, reply = free_space(ftp)
+    ftp.quit()
+    print(f">> webMAN's reply to a listing of /dev_hdd0: {reply or '-'}")
+    if free is not None:
+        print(f">> Free space on the internal disk: {gb(free)}")
+    kind = what_is_there(s, args.image)
+    need = size_bytes + FREE_MARGIN - (s["image"] or 0)   # an install with --force replaces the image there
+    if s["image"] is None:
+        what = f"Walnut needs {gb(need)} free for a {gb(size_bytes)} image"
+    else:
+        what = (f"Installing again (with --force) replaces the {gb(s['image'])} image there and needs "
+                f"{gb(max(need, 0))} more free for a {gb(size_bytes)} image")
+    if free is None:
+        print(f"!! No free space from webMAN ({why}). {what}: check that by hand (XMB: Settings, System "
+              "Settings, System Information).")
+    else:
+        print(f">> {what}: " + ("there is enough." if free >= need else "there is NOT enough."))
+    print(">> On the PS3: " + describe(kind, s, args.image))
+    ours = get_stamp_module().menu_lines(s["kboot"])[0]
+    print(">> dev_hdd1's Petitboot menu: " + (", ".join(l.split("=", 1)[0] for l in ours) if ours else
+                                             "no walnut entries") + (
+        f"; the image's block map is there (back it up: {me()} backup)" if s["map"] is not None else ""))
+    print(">> Nothing was written to the PS3.")
+    if args.save_trailer:   # on this PC, after the PS3's session closed
+        if reply is None:
+            print(f"!! No reply to save in {args.save_trailer}: {why}.")
+        else:
+            with open(args.save_trailer, "w", encoding="utf-8", newline="\n") as f:
+                f.write(reply + "\n")
+            print(f">> Saved the reply's last line in {args.save_trailer} (the test fixture: README.md)")
+    return 0
 
-    # 1. Verify release directory
+
+def cmd_internal(args):
+    """Execute the internal install subcommand."""
+    global STAGE
+    stamp_mod = get_stamp_module()
+    need_host(args)
+    size_bytes = stamp_mod.parse_size(args.size)
+    if args.uuid:
+        try:
+            args.uuid = str(uuidlib.UUID(args.uuid))
+        except ValueError:
+            raise ValueError(f"--uuid {args.uuid}: not a UUID. Give the one the earlier upload printed, like "
+                             "1b4e28ba-2fa1-41d2-883f-b9a761bde3fb.")
+    elif args.skip_image:
+        sys.exit("!! --skip-image reuses the image already on the PS3 and needs its --uuid (printed when its upload "
+                 "finished). Without it, run the install without --skip-image.")
+    uid = args.uuid or str(uuidlib.uuid4())
+
+    # 1. The PS3 first: a wrong address shows now, not after the local checks
+    ftp, welcome = open_ftp(args)
+    print(f">> FTP server: {clean(welcome)}")
+    s = survey(ftp, args.image)
+    kind = what_is_there(s, args.image)
+    free = why = None
+    if not args.dry_run and not args.skip_image:
+        free, why = free_space(ftp)[:2]
+    ftp.quit()
+    if args.skip_image:
+        if s["image"] != size_bytes:
+            sys.exit(f"!! --skip-image: the image on the PS3 ({args.image}) is {s['image']} bytes, not {size_bytes}: "
+                     "run the install without --skip-image.")
+    else:
+        if kind != "none":
+            if not args.force:
+                sys.exit("!! " + refusal(kind, s))
+            ask_yes(force_warning(kind, s))
+        need = max(0, size_bytes + FREE_MARGIN - (s["image"] or 0))   # STOR truncates the old file first
+        if args.dry_run:
+            print(f">> [dry-run] The free space isn't checked (it needs the PS3); this install needs {gb(need)}.")
+        else:
+            space_check(free, why, need, size_bytes, s["image"] or 0)
+
+    # 2. The release on this PC
+    STAGE = "local"
     print(f">> Checking release directory: {args.release_dir}")
     files = verify_release_dir(args.release_dir, need_initrd=True)
     print(f">> Release files verified OK ({len(files['verified_files'])} files checked via SHA256SUMS)")
+    check_outer_sums(args.release_dir)
 
-    # 2. Print clear steps before starting
     print("\n" + "=" * 70)
     print("Walnut Internal Install (upload over webMAN FTP)")
     print("=" * 70)
-    print(f"Target PS3:         {host}:{args.port}")
+    print(f"Target PS3:         {args.host}:{args.port}")
     print(f"Image on dev_hdd0:  {args.image} ({args.size}, {args.swap_mib} MiB swap)")
     print(f"Kernel release:     {files['release']}")
     print(f"Generic initramfs:  {os.path.basename(files['initrd'])}")
     print(f"Rootfs tarball:     {os.path.basename(files['rootfs'])}")
-    print("\nSteps before starting:")
-    print(" 1. Ensure the PS3 is running GameOS with webMAN MOD FTP enabled.")
-    print(" 2. Ensure the PS3 is on a wired network connection.")
-    print(f" 3. Ensure at least {args.size} of free space is available on dev_hdd0.")
-    print(" 4. The installer will upload:")
-    print(f"    - dev_hdd0{args.image} (stamped image stream)")
-    print(f"    - dev_hdd1/linux/install/rootfs.tar.xz (system tarball)")
-    print(f"    - dev_hdd1/linux/boot/vmlinux-{files['release']} & initrd-walnut.img")
-    print(f"    - dev_hdd1/kboot.conf (Petitboot's 'walnut' and 'walnut-safe' entries)")
-    print(f"    - dev_hdd0/linux/walnut-good/ (known-good boot backup)")
-    print(f"    - dev_hdd1/linux/install/install.conf (manifest; uploaded LAST)")
+    print("\nWhat it uploads (keep the PS3 in the XMB and this window open; about 15 minutes):")
+    print(f"    - dev_hdd0{args.image} (the stamped image)")
+    print("    - dev_hdd1/linux/install/rootfs.tar.xz (the system)")
+    print(f"    - dev_hdd1/linux/boot/vmlinux-{files['release']} and initrd-walnut.img")
+    print("    - dev_hdd1/kboot.conf (Petitboot's 'walnut' and 'walnut-safe' entries; other entries stay)")
+    print("    - dev_hdd0/linux/walnut-good/ (a spare copy of the boot files)")
+    print("    - dev_hdd1/linux/install/install.conf (the install manifest; uploaded LAST)")
     print("=" * 70 + "\n")
 
     stamp_args = argparse.Namespace(
@@ -556,17 +1151,19 @@ def cmd_internal(args):
         args_file=files["args_file"],
         swap_mib=args.swap_mib,
         image=args.image,
-        host=host,
+        host=args.host,
         port=args.port,
         user=args.user,
         password=args.password,
-        uuid=args.uuid,
+        uuid=uid,
         chunk=stamp_mod.MIB,
         force=args.force,
         skip_image=args.skip_image,
         safe_args=None,  # from the rootfs's /usr/share/ps3-boot/safe.args
     )
-
+    args.uuid_used = uid
+    STAGE = "install"
+    stamp_mod.STAGE = None
     if args.dry_run:
         print(">> [dry-run] Dry-run mode: verifying upload logic without network transfer...")
         with mock_ftp_for_dry_run(stamp_mod, size_bytes):
@@ -574,7 +1171,6 @@ def cmd_internal(args):
     else:
         stamp_mod.install(stamp_args)
 
-    # 3. Print what to do after
     print("\n" + "=" * 70)
     print("What to do next on your PS3:")
     print(" 1. In GameOS (or webMAN MOD / XMB CFW tools), set the boot flag to OtherOS.")
@@ -582,42 +1178,56 @@ def cmd_internal(args):
     print(" 3. In the Petitboot menu, select 'walnut'.")
     print(" 4. First boot will verify the stamped image, format dm-linear root & swap,")
     print("    unpack the Walnut rootfs, and launch the first-boot setup wizard.")
+    print(" 5. Back in GameOS after that first boot, keep a copy of the boot files on this PC:")
+    print(f"    {me()} backup --host {args.host}")
     print("=" * 70 + "\n")
+    return 0
 
 
 def cmd_usb(args):
     """Execute the USB install subcommand."""
-    # 1. Verify release directory
-    print(f">> Checking release directory: {args.release_dir}")
-    files = verify_release_dir(args.release_dir, need_initrd=False)
-    print(f">> Release files verified OK ({len(files['verified_files'])} files checked via SHA256SUMS)")
+    if not sys.platform.startswith("linux"):
+        sys.exit("!! The USB install needs a Linux PC: it partitions and formats the disk with Linux's tools "
+                 "(sfdisk, mkfs.ext4). On this PC, use the internal install (walnut-install internal).")
+    global STAGE
+    STAGE = "usb"
+    # 1. The disk first: picked from a list, or named; refused before anything slow when it can't be used
+    disk = args.disk or pick_usb_disk(list_usb_disks())
+    print(f">> Validating target disk: {disk}")
+    disk_info = check_usb_disk(disk)
+    swap_gib = usb_swap_gib(disk_info["bytes"], args.swap_gib)
 
-    # 2. Check USB disk
-    print(f">> Validating target disk: {args.disk}")
-    disk_info = check_usb_disk(args.disk)
-
-    # 3. Root first (the sudo re-run starts over with the same checks), then the typed confirmation:
+    # 2. Root first (the sudo re-run starts over with the same checks), then the typed confirmation:
     #    it happens in the process that writes, once, and no option skips it. Only --dry-run
     #    prints the plan without asking, and it writes nothing.
     if not args.dry_run and os.geteuid() != 0:
         print(">> Need root privileges to partition and format the USB disk.")
         print(">> Re-running with sudo...")
-        cmd = [
+        cmd = [   # -I: Python's path without the current folder, PYTHONPATH or the user's packages
             "sudo",
             sys.executable,
-            os.path.abspath(sys.argv[0]),
+            "-I",
+            os.path.realpath(__file__),
             "usb",
             "--release-dir", os.path.abspath(args.release_dir),
-            "--disk", args.disk,
-            "--swap-gib", str(args.swap_gib),
+            "--disk", disk,
         ]
+        if args.swap_gib is not None:
+            cmd += ["--swap-gib", str(args.swap_gib)]
         os.execvp("sudo", cmd)
+
+    # 3. The release on this PC
+    print(f">> Checking release directory: {args.release_dir}")
+    files = verify_release_dir(args.release_dir, need_initrd=False)
+    print(f">> Release files verified OK ({len(files['verified_files'])} files checked via SHA256SUMS)")
+    check_outer_sums(args.release_dir)
+    print(f">> Layout: {swap_gib} GiB swap, the rest ({(disk_info['bytes'] - swap_gib * GIB) / GIB:.1f} GiB) "
+          "for the system")
     confirm_usb_disk(disk_info, dry_run=args.dry_run)
 
-    disk = args.disk
     p1, p2 = get_partition_names(disk)
     disk_id = generate_disk_id()
-    sfdisk_script = generate_sfdisk_script(disk_id, swap_gib=args.swap_gib)
+    sfdisk_script = generate_sfdisk_script(disk_id, swap_gib=swap_gib)
     mkfs_args = generate_mkfs_args(p2)
     mkswap_args = generate_mkswap_args(p1)
 
@@ -636,30 +1246,31 @@ def cmd_usb(args):
         print("\n[dry-run] Format commands:")
         print(f"  {' '.join(mkswap_args)}")
         print(f"  {' '.join(mkfs_args)}")
-        print(f"\n[dry-run] Mount p2 on temporary directory:")
+        print("\n[dry-run] Mount p2 on temporary directory:")
         print(f"  mount {p2} <mount_dir>")
-        print(f"\n[dry-run] Unpack rootfs tarball:")
+        print("\n[dry-run] Unpack rootfs tarball:")
         print(f"  tar --xattrs --xattrs-include='*' --numeric-owner -xpf {files['rootfs']} -C <mount_dir>")
-        print(f"\n[dry-run] Install kernel:")
+        print("\n[dry-run] Install kernel:")
         print(f"  cp {files['kernel']} <mount_dir>/boot/vmlinux-{files['release']}")
-        print(f"\n[dry-run] Write /etc/fstab:")
+        print("\n[dry-run] Write /etc/fstab:")
         print(f"  PARTUUID={disk_id}-02  /     ext4   defaults,noatime  0 1")
         print(f"  PARTUUID={disk_id}-01  none  swap   sw,pri=200,noauto 0 0")
-        print(f"  tmpfs                 /tmp  tmpfs  defaults,size=64M 0 0")
-        print(f"\n[dry-run] Update /etc/default/ps3-boot:")
+        print("  tmpfs                 /tmp  tmpfs  defaults,size=64M 0 0")
+        print("\n[dry-run] Update /etc/default/ps3-boot:")
         print(f'  PS3_ROOT_ARGS="root=PARTUUID={disk_id}-02 rootfstype=ext4 ro rootwait"')
-        print(f"\n[dry-run] Write /etc/kboot.conf:")
+        print("\n[dry-run] Write /etc/kboot.conf:")
         args_str = f" {kernel_args}" if kernel_args else ""
         print(f"  walnut-usb='/boot/vmlinux-{files['release']} root=PARTUUID={disk_id}-02 rootfstype=ext4 ro rootwait{args_str}'")
-        print(f"  walnut-usb-safe: the same with the unpacked system's /usr/share/ps3-boot/safe.args at its end")
-        print(f"\n[dry-run] Finalize:")
-        print(f"  sync && umount <mount_dir> && sync")
+        print("  walnut-usb-safe: the same with the unpacked system's /usr/share/ps3-boot/safe.args at its end")
+        print("\n[dry-run] Finalize:")
+        print("  sync && umount <mount_dir> && sync")
         print("=" * 70 + "\n")
-        return
+        return 0
 
     # Real execution
     print(f">> Partitioning {disk} with sfdisk (disk id 0x{disk_id})...")
-    p = subprocess.run(["sfdisk", "-q", disk], input=sfdisk_script, text=True, capture_output=True)
+    p = subprocess.run(["sfdisk", "-q", disk], input=sfdisk_script, universal_newlines=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode != 0:
         sys.exit(f"!! sfdisk failed: {p.stderr.strip()}")
     try:
@@ -668,12 +1279,12 @@ def cmd_usb(args):
         time.sleep(1)
 
     print(f">> Formatting swap partition {p1}...")
-    p = subprocess.run(mkswap_args, capture_output=True, text=True)
+    p = subprocess.run(mkswap_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     if p.returncode != 0:
         sys.exit(f"!! mkswap failed: {p.stderr.strip()}")
 
     print(f">> Formatting ext4 root partition {p2}...")
-    p = subprocess.run(mkfs_args, capture_output=True, text=True)
+    p = subprocess.run(mkfs_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     if p.returncode != 0:
         sys.exit(f"!! mkfs.ext4 failed: {p.stderr.strip()}")
     try:
@@ -697,9 +1308,8 @@ def cmd_usb(args):
         update_ps3_boot(mount_dir, disk_id)
 
         print(f">> Installing kernel vmlinux-{files['release']} to /boot...")
-        boot_dir = os.path.join(mount_dir, "boot")
-        os.makedirs(boot_dir, exist_ok=True)
-        shutil.copy2(files["kernel"], os.path.join(boot_dir, os.path.basename(files["kernel"])))
+        with open(files["kernel"], "rb") as k:
+            write_root_file(mount_dir, "boot/" + os.path.basename(files["kernel"]), k, like=files["kernel"])
 
         print(">> Writing /etc/kboot.conf...")
         safe_words = read_safe_args(mount_dir, get_stamp_module())
@@ -725,6 +1335,426 @@ def cmd_usb(args):
     print(" 3. In the Petitboot menu, select 'walnut-usb'.")
     print(" 4. The PS3 will boot Walnut Linux from the USB drive.")
     print("=" * 70 + "\n")
+    return 0
+
+
+# --- backup and repair: dev_hdd1's part of the install, kept on the PC -------------------------------
+# dev_hdd1 holds the boot menu, the boot files and the image's block map (/linux/<name>/, made by the first
+# boot); if GameOS clears it, Walnut stops booting although its system is intact in the image. A backup taken
+# after the first boot (and after each kernel update, which rewrites the boot files) puts it back.
+
+BACKUP_NOTE = "walnut-backup 1"
+
+
+def kboot_paths(line):
+    """the dev_hdd1 files a kboot.conf entry boots: its kernel and its initrd= (paths from dev_hdd1's root)"""
+    body = line.split("=", 1)[1].strip().strip("'\"") if "=" in line else ""
+    out = []
+    words = body.split()
+    if words and words[0].startswith("/"):
+        out.append(words[0])
+    out += [w[len("initrd="):] for w in words[1:] if w.startswith("initrd=/")]
+    return out
+
+
+def walnut_boot_files(lines):
+    """the /linux/boot files Walnut's menu entries LINES boot (kernels, their .args from a manual install, the
+    initramfs) and the generic initramfs's two names"""
+    out = {"/linux/boot/initrd-walnut.img", "/linux/boot/initrd-walnut-prev.img"}
+    for l in lines:
+        for p in kboot_paths(l):
+            out.add(p)
+            b = posixpath.basename(p)
+            if b.startswith("vmlinux-"):
+                out.add(posixpath.dirname(p) + "/" + b[len("vmlinux-"):] + ".args")
+    # exactly in /linux/boot: a menu line is anyone's to write over webMAN's FTP, so '/linux/boot/../x' is no
+    # path of ours
+    return {p for p in out if posixpath.dirname(p) == "/linux/boot" and plain_name(posixpath.basename(p))}
+
+
+WINDOWS_DEVICES = ({"CON", "PRN", "AUX", "NUL"} | {"COM%d" % i for i in range(10)}
+                   | {"LPT%d" % i for i in range(10)})
+
+
+def pc_safe_name(n):
+    """a name that can be a file on any PC: plain_name, and none Windows refuses or changes (a device name with
+    any extension in any case, a name ending in a dot or a space)"""
+    return plain_name(n) and not n.endswith((".", " ")) and n.split(".")[0].upper() not in WINDOWS_DEVICES
+
+
+def backup_files(ftp, image, kboot):
+    """the remote files a backup copies: kboot.conf (its text KBOOT), the /linux/boot files Walnut's entries in
+    it boot, and the image's state folder (boot.map, boot.map.sha256, state); each with its size limit. Only
+    names a backup can hold on any PC, and no two in a folder that differ in case only (Windows can't keep both)"""
+    sd = "/dev_hdd1" + get_stamp_module().state_dir(image)
+    ours = get_stamp_module().menu_lines(kboot)[0]
+    files = [(HDD1_KBOOT, SMALL_LIMIT)] if kboot is not None else []
+    files += [("/dev_hdd1" + p, BOOT_FILE_LIMIT) for p in sorted(walnut_boot_files(ours))]
+    files += [(sd + "/boot.map", MAP_LIMIT), (sd + "/boot.map.sha256", SMALL_LIMIT), (sd + "/state", SMALL_LIMIT)]
+    files = [(r, lim) for r, lim in files if r == HDD1_KBOOT or remote_size(ftp, r) is not None]
+    seen = {}
+    for remote, _ in files:
+        d, n = posixpath.split(remote)
+        if not all(pc_safe_name(x) for x in remote.strip("/").split("/")):
+            raise ValueError(f"dev_hdd1's menu names a file a PC can't keep under its name ({clean(remote, 120)}): "
+                             "that is no file of Walnut's, so nothing was backed up. Look at /dev_hdd1/kboot.conf.")
+        twin = seen.setdefault((d, n.lower()), remote)
+        if twin != remote:
+            raise ValueError(f"dev_hdd1's menu names {twin} and {remote}, which differ only in case: Windows can't "
+                             "keep both, and Walnut has no such pair, so nothing was backed up. Look at "
+                             "/dev_hdd1/kboot.conf.")
+    return files
+
+
+def local_path(root, remote):
+    """where REMOTE (a checked path under /dev_hdd1) goes in a backup folder"""
+    return os.path.join(root, *remote.strip("/").split("/"))
+
+
+def same_uuid(a, b):
+    return a.replace("-", "").lower() == b.replace("-", "").lower()
+
+
+def map_consistent(map_bytes, sha_bytes):
+    """boot.map against its boot.map.sha256 (the initramfs's own check)"""
+    if map_bytes is None or sha_bytes is None:
+        return False
+    want = sha_bytes.decode("ascii", errors="replace").split()
+    return bool(want) and hashlib.sha256(map_bytes).hexdigest() == want[0].lower()
+
+
+def cmd_backup(args):
+    global STAGE
+    stamp_mod = get_stamp_module()
+    sd = "/dev_hdd1" + stamp_mod.state_dir(args.image)
+    if not pc_safe_name(posixpath.basename(sd)):
+        sys.exit(f"!! A backup keeps the image's state in a folder named after it ({posixpath.basename(sd)}, from "
+                 f"{args.image}), and Windows can't have a folder of that name (a device name such as CON or NUL, "
+                 "or a name ending in a dot), so nothing was backed up.")
+    ftp, welcome = open_ftp(args)
+    STAGE = "backup"
+    if remote_size(ftp, sd + "/boot.map") is None:
+        ftp.quit()
+        sys.exit(f"!! dev_hdd1 has no block map for {args.image} yet ({sd}/boot.map): Walnut's first boot makes it. "
+                 "Boot Walnut once, then run the backup again.")
+    # only a finished install: its state "installed" and the map of the same image (not an old map next to a new
+    # upload, nor one an interrupted first boot left)
+    st = parse_state(read_remote(ftp, sd + "/state"))
+    bm_uuid = re.search(rb"^uuid (\S+)$", read_remote(ftp, sd + "/boot.map", MAP_LIMIT) or b"", re.M)
+    if not (st and st["kind"] == "installed" and bm_uuid
+            and same_uuid(st["uuid"], bm_uuid.group(1).decode("ascii", errors="replace"))):
+        ftp.quit()
+        sys.exit(f"!! Walnut's install of {args.image} isn't finished (an upload or a first boot is still pending), "
+                 "so there is nothing to back up yet. Boot Walnut once, then run the backup again.")
+    files = backup_files(ftp, args.image, read_remote(ftp, HDD1_KBOOT))
+    dest = os.path.join(args.backups, time.strftime("%Y%m%d-%H%M%S"))
+    part = dest + ".partial"
+    if os.path.exists(dest) or os.path.exists(part):
+        sys.exit(f"!! {dest} exists already: wait a second and run it again.")
+    lines = [f"{BACKUP_NOTE} image {args.image} taken {time.strftime('%Y-%m-%d %H:%M:%S')}"]
+    total = 0
+    try:   # a copy that stops (the network, a limit) leaves nothing behind
+        for remote, limit in files:
+            path = local_path(part, remote)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                n = retr(ftp, remote, f.write, limit)
+            total += n
+            if total > BACKUP_LIMIT:
+                raise TooBig(f"The files dev_hdd1's menu names come to more than {BACKUP_LIMIT >> 20} MiB, more "
+                             "than Walnut's ever are, so nothing was backed up. Look at /dev_hdd1/kboot.conf.")
+            if remote_size(ftp, remote) != n:
+                sys.exit(f"!! {remote}: the copy has {n} bytes and the PS3 another size; run the backup again.")
+            lines.append(f"{file_sha256(path)}  {remote}")
+            print(f">> {remote} ({n} bytes)")
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
+    ftp.quit()
+    with open(local_path(part, sd + "/boot.map"), "rb") as f:
+        bm = f.read()
+    shap = local_path(part, sd + "/boot.map.sha256")
+    sha = None
+    if os.path.exists(shap):
+        with open(shap, "rb") as f:
+            sha = f.read()
+    if not map_consistent(bm, sha):
+        sys.exit(f"!! dev_hdd1's boot.map doesn't match its boot.map.sha256: it is damaged, so this backup would "
+                 f"not help. The incomplete copy is in {part}.")
+    with open(os.path.join(part, "backup.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    os.rename(part, dest)
+    print(f">> Saved dev_hdd1's boot files and map to {dest}")
+    print(">> Take a new backup after every kernel update (apt), which rewrites them. If GameOS ever loses them,")
+    print(f">> {me()} repair --host {args.host} puts them back.")
+    return 0
+
+
+def backup_path_ok(remote, image):
+    """a path backup.txt may name: kboot.conf, or a plain file name in /linux/boot or the image's state folder"""
+    sd = "/dev_hdd1" + get_stamp_module().state_dir(image)
+    if remote == HDD1_KBOOT:
+        return True
+    d, n = posixpath.split(remote)
+    return d in (HDD1_BOOT, sd) and all(pc_safe_name(x) for x in remote.strip("/").split("/"))
+
+
+def load_backup(d, image):
+    """a backup folder's files, {remote path: local path}, each checked against backup.txt"""
+    try:
+        with open(os.path.join(d, "backup.txt"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        raise ValueError(f"{d} is not a Walnut backup (no backup.txt).")
+    if not lines or not lines[0].startswith(BACKUP_NOTE + " image "):
+        raise ValueError(f"{d}/backup.txt is not a Walnut backup's list.")
+    if lines[0].split()[3] != image:
+        raise ValueError(f"The backup in {d} is for the image {lines[0].split()[3]}, not {image} (--image).")
+    files = {}
+    lower = set()
+    for line in lines[1:]:
+        h, _, remote = line.partition("  ")
+        if not SHA256_RE.match(h) or not backup_path_ok(remote, image) or remote.lower() in lower:
+            raise ValueError(f"{d}/backup.txt has a line that isn't a file of a backup: {line[:80]!r}")
+        lower.add(remote.lower())
+        p = local_path(d, remote)
+        if not os.path.isfile(p) or file_sha256(p) != h.lower():
+            raise ValueError(f"The backup in {d} is damaged ({remote} is missing or changed): use another one with "
+                             "--from.")
+        files[remote] = p
+    return files
+
+
+def newest_backup(root):
+    try:
+        names = [n for n in os.listdir(root) if re.fullmatch(r"\d{8}-\d{6}", n)
+                 and os.path.isfile(os.path.join(root, n, "backup.txt"))]
+    except OSError:
+        names = []
+    if not names:
+        raise ValueError(f"No backup in {root}: give one with --from (a folder that '{me()} backup' made).")
+    return os.path.join(root, sorted(names)[-1])
+
+
+def cmd_repair(args):
+    global STAGE
+    stamp_mod = get_stamp_module()
+    sd = "/dev_hdd1" + stamp_mod.state_dir(args.image)
+    d = args.from_ or newest_backup(args.backups)
+    files = load_backup(d, args.image)
+    if sd + "/boot.map" not in files:
+        raise ValueError(f"The backup in {d} has no block map.")
+    with open(files[sd + "/boot.map"], "rb") as f:
+        bmap = f.read()
+    m = re.search(rb"^file_size (\d+)$", bmap, re.M)
+    print(f">> Repairing from the backup in {d}")
+    ftp, welcome = open_ftp(args)
+    STAGE = "repair"
+    img = remote_size(ftp, "/dev_hdd0" + args.image)
+    if img is None:
+        sys.exit(f"!! The Walnut image {args.image} is not on the PS3 any more, so there is no system to boot: "
+                 f"repair can't bring it back. The way on is a new install ({me()} internal), which erases the Walnut "
+                 "system and the files in it.")
+    if not m or int(m.group(1)) != img:
+        sys.exit("!! The image on the PS3 is not the one this backup is for (Walnut was installed again since?): "
+                 "this backup can't repair it.")
+    conf = parse_manifest(read_remote(ftp, HDD1_INSTALL + "/install.conf"))
+    if conf and conf.get("image") == args.image:
+        sys.exit("!! An install is waiting for its first boot on this PS3: boot it (pick walnut in Petitboot). Repair "
+                 "is for a Walnut system that has booted before.")
+    cur_map, cur_sha = read_remote(ftp, sd + "/boot.map", MAP_LIMIT), read_remote(ftp, sd + "/boot.map.sha256")
+    if cur_map is not None and cur_map != bmap and map_consistent(cur_map, cur_sha):
+        sys.exit("!! dev_hdd1 has a different block map than this backup: the backup is from an earlier install, "
+                 "and dev_hdd1's map is intact. Nothing was changed.")
+
+    # What comes back: Walnut's files that are missing (the image's state folder, and in /linux/boot what the
+    # backup's walnut entries boot; another system's kernels there were copied, but are not Walnut's to put back),
+    # and the map when dev_hdd1's is damaged. A file that is there stays: it may be newer than the backup (a kernel
+    # update), and ps3-update-kboot rewrites the boot files on the next boot anyway.
+    if HDD1_KBOOT not in files:
+        sys.exit(f"!! The backup in {d} has no kboot.conf, so it can't rebuild Petitboot's walnut entries: take "
+                 f"backups with {me()} backup after Walnut's first boot.")
+    with open(files[HDD1_KBOOT], "rb") as f:
+        ours = stamp_mod.menu_lines(f.read())[0]
+    walnut_boot = walnut_boot_files(ours)
+    map_ok = map_consistent(cur_map, cur_sha)
+    plan = []
+    for remote, path in sorted(files.items()):
+        if remote == HDD1_KBOOT or (remote.startswith(HDD1_BOOT + "/") and remote[len("/dev_hdd1"):] not in walnut_boot):
+            continue
+        damaged_map = remote in (sd + "/boot.map", sd + "/boot.map.sha256") and not map_ok
+        if damaged_map or remote_size(ftp, remote) is None:
+            with open(path, "rb") as f:
+                plan.append((remote, f.read()))
+    planned = {r for r, _ in plan}
+
+    def present(p):
+        return "/dev_hdd1" + p in planned or remote_size(ftp, "/dev_hdd1" + p) is not None
+
+    cur_ours, other = stamp_mod.menu_lines(read_remote(ftp, HDD1_KBOOT))
+    walnut_now = [l for l in cur_ours if l.startswith("walnut=")]
+    if not (walnut_now and all(present(p) for p in kboot_paths(walnut_now[0]))):
+        # the backup's walnut entries, other systems' lines as they are now; last, so the files it names are there
+        text = "\n".join(["# Petitboot's menu on dev_hdd1 (the internal install, walnut-install repair)"] + ours + other)
+        plan.append((HDD1_KBOOT, (text + "\n").encode()))
+    if not plan:
+        ftp.quit()
+        print(">> Nothing to repair: dev_hdd1 has Walnut's boot files, menu and block map.")
+        return 0
+    for remote, data in plan:
+        stamp_mod.ftp_put(ftp, data, remote)
+    ftp.quit()
+    print(">> dev_hdd1 is repaired. Next:")
+    print("   1. Set the boot flag to OtherOS and pick walnut in Petitboot.")
+    print("   2. Once Walnut runs, open a terminal and run: sudo ps3-update-kboot")
+    print("      It writes the system's current kernel back to dev_hdd1 (the backup's may be older).")
+    print(f"   3. Back in GameOS, take a new backup: {me()} backup --host {args.host}")
+    return 0
+
+
+# --- uninstall -----------------------------------------------------------------------------------------
+
+def cmd_uninstall(args):
+    """Removes what the install (and the first boot, and kernel updates) wrote for this image: the image, the
+    spare boot files, the image's state on dev_hdd1, the install's files, the kernels and initramfs files only
+    Walnut's menu entries use, and Walnut's lines of kboot.conf. Files one by one (DELE); a folder is removed
+    only when it is Walnut's own and listed empty, because webMAN's RMD deletes a folder with everything in it
+    (ftp.h, RMD under COPY_PS3: del(filename, true)). /dev_hdd1/linux/boot, /linux/install and the linux
+    folders themselves are never removed: other systems' files may live there."""
+    global STAGE
+    stamp_mod = get_stamp_module()
+    sd = "/dev_hdd1" + stamp_mod.state_dir(args.image)
+    good = stamp_mod.GOOD_DIR
+    ftp, welcome = open_ftp(args)
+    if getattr(ftp, "sock", None) is not None:
+        ftp.sock.settimeout(180)   # webMAN answers DELE of the 16 GiB image only once UFS freed its blocks
+    STAGE = "uninstall"
+    s = survey(ftp, args.image)
+    ours, other = stamp_mod.menu_lines(s["kboot"])
+    good_ours = stamp_mod.menu_lines(read_remote(ftp, good + "/kboot.conf"))[0]
+    foreign = {p for l in other for p in kboot_paths(l)}   # another system's: kept even if Walnut's entries name it
+    remove = ["/dev_hdd1" + p for p in sorted(walnut_boot_files(ours + good_ours) - foreign)]
+    remove = [p for p in remove if remote_size(ftp, p) is not None]
+    # the image's state folder: what it lists, and the first boot's three files even when the listing failed
+    listed = set(list_remote(ftp, sd) or []) | {"state", "boot.map", "boot.map.sha256"}
+    state = [sd + "/" + n for n in sorted(listed) if plain_name(n) and remote_size(ftp, sd + "/" + n) is not None]
+    inst = []
+    for n, m in (("install.conf", s["conf"]), ("install.done", s["done"])):
+        if m and m.get("image") == args.image:
+            inst.append(HDD1_INSTALL + "/" + n)
+    other_pending = s["conf"] and s["conf"].get("image") != args.image
+    if not other_pending:
+        inst += [p for p in (HDD1_INSTALL + "/rootfs.tar.xz", HDD1_INSTALL + "/rootfs.tar.xz.tmp")
+                 if remote_size(ftp, p) is not None]
+    good_files = [good + "/" + n for n in (s["good"] or []) if plain_name(n)]
+    image = ["/dev_hdd0" + args.image] if s["image"] is not None else []
+    if not (ours or remove or state or inst or good_files or image):
+        ftp.quit()
+        print(f">> No Walnut install found on the PS3 at {args.host} ({args.image}): nothing to remove.")
+        return 0
+    print(">> Uninstalling removes from the PS3:")
+    if ours:
+        print(f"   - {HDD1_KBOOT}: the lines {', '.join(l.split('=', 1)[0] for l in ours)} (other entries stay)")
+    for p in remove + state + inst + good_files + image:
+        print(f"   - {p}")
+    ask_yes("This erases the Walnut system on this console, including your files in it.")
+    if ours:
+        rest = "\n".join(other).strip()
+        if rest:
+            stamp_mod.ftp_put(ftp, (rest + "\n").encode(), HDD1_KBOOT)
+        else:
+            ftp.delete(HDD1_KBOOT)
+            print(f">> {HDD1_KBOOT} removed (it had no other entries)")
+    for p in remove + state + inst + good_files + image:
+        ftp.delete(p)
+        print(f">> {p} removed")
+    for d in (sd, good):   # Walnut's own folders, and only when listed empty (webMAN's RMD is recursive)
+        left = list_remote(ftp, d)
+        if left == []:
+            try:
+                ftp.rmd(d)
+            except ftplib.error_perm:
+                pass
+        else:
+            print(f">> {d} stays: " + ("its listing failed, and webMAN would delete a folder with everything in it"
+                                       if left is None else "it holds files Walnut didn't write"))
+    ftp.quit()
+    print(">> Walnut is removed from this PS3. GameOS's own files were not touched.")
+    return 0
+
+
+# --- errors in one sentence ----------------------------------------------------------------------------
+
+NET_ERRNOS = {getattr(errno, n) for n in ("EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN", "ENETDOWN") if hasattr(errno, n)}
+NET_WINERRORS = {10050, 10051, 10064, 10065}
+
+
+def is_network_error(e):
+    if isinstance(e, (ConnectionError, socket.timeout, socket.gaierror, EOFError, ftplib.Error)):
+        return True
+    return isinstance(e, OSError) and (e.errno in NET_ERRNOS or getattr(e, "winerror", None) in NET_WINERRORS)
+
+
+def why_text(e):
+    """a short reason for an error"""
+    if isinstance(e, KeyboardInterrupt):
+        return "you pressed Ctrl-C"
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return "the PS3 stopped answering"
+    if isinstance(e, (EOFError, ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+        return "the PS3 closed the connection"
+    if isinstance(e, ftplib.Error):
+        return "the PS3's FTP server answered \"%s\"" % clean(str(e).strip(), 120)
+    return clean(str(e)) or e.__class__.__name__
+
+
+def plain_error(e, args):
+    """one sentence: what happened and what to check. The install's stage decides what to do next: once the
+    image's upload started, the way on is the same command with --force"""
+    host = getattr(args, "host", None) or "?"
+    port = getattr(args, "port", 21)
+    text = clean(str(e), 400)
+    stage = STAGE
+    if stage == "install" and _stamp_module is not None:
+        stage = _stamp_module.STAGE or "connect"
+    if isinstance(e, ftplib.Error) and "device is full" in text.lower():
+        return ("The PS3's internal disk filled up during the upload, so the image was not kept. Free some space "
+                "in GameOS, then run the same command again with --force added.")
+    if stage == "image":
+        return ("The upload of the image stopped before the end (%s). Nothing was installed, and GameOS's files "
+                "are as they were. Check the cable and that the PS3 is still in the XMB, then run the same command "
+                "again with --force added." % why_text(e))
+    if stage == "files":
+        uid = getattr(args, "uuid_used", None)
+        return ("The upload stopped while the boot files went to dev_hdd1 (%s); the image is on the PS3 already. "
+                "Check the cable and that the PS3 is still in the XMB, then run the same command again with --force "
+                "added%s." % (why_text(e), " (or, to skip the image's 15 minutes, with --skip-image --uuid %s "
+                                            "instead of --force)" % uid if uid else ""))
+    if isinstance(e, KeyboardInterrupt):
+        return "Stopped (you pressed Ctrl-C)."
+    if isinstance(e, socket.gaierror):
+        return ("Can't find %s on the network: check the PS3's IP address (the XMB shows it under Settings, "
+                "Network Settings, Settings and Connection Status List)." % host)
+    if isinstance(e, ConnectionRefusedError):
+        return ("The PS3 at %s refused the connection on port %d: is webMAN MOD's FTP server on (in webMAN's "
+                "setup), and is the address right?" % (host, port))
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return ("The PS3 at %s didn't answer: is it on and in the XMB with webMAN MOD loaded, connected to the same "
+                "network as this PC, and is the address right?" % host)
+    if isinstance(e, ftplib.Error):
+        if "access denied" in text.lower():
+            return ("webMAN refuses FTP connections from this PC: allow remote connections in webMAN's setup, then "
+                    "run this again.")
+        if text[:3] in ("430", "530"):
+            return ("The PS3's FTP server refused the login: if webMAN's FTP server has a password, give it with "
+                    "--password.")
+        return ("The PS3's FTP server answered \"%s\": check that the PS3 is in the XMB with webMAN MOD's FTP server "
+                "on, then run this again." % text.strip()[:160])
+    if isinstance(e, (EOFError, ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+        return ("The PS3 at %s closed the connection: check that it is still in the XMB (not in a game) with webMAN "
+                "MOD loaded, then run this again." % host)
+    return ("This PC can't reach the PS3 at %s (%s): is the network cable in, is the PS3 on the same network, and "
+            "is the address right?" % (host, why_text(e)))
 
 
 def default_release_dir():
@@ -738,41 +1768,75 @@ def main(argv=None):
         prog="walnut-install",
         description="Walnut Linux installer for PlayStation 3 (internal HDD and USB drives)",
     )
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd")
+    sub.required = True   # (add_subparsers(required=) is Python 3.7's)
+
+    ps3 = argparse.ArgumentParser(add_help=False)
+    ps3.add_argument("--host", default=os.environ.get("PS3_IP"),
+                     help="the PS3's IP address, the PS3 in the XMB with webMAN MOD (default: $PS3_IP)")
+    ps3.add_argument("--port", type=int, default=21, help="webMAN's FTP port (default: 21)")
+    ps3.add_argument("--user", default="anonymous", help="FTP user (default: anonymous; webMAN takes any)")
+    ps3.add_argument("--password", default="ps3", help="FTP password, if webMAN's FTP server has one set")
+    ps3.add_argument("--image", default="/linux/walnut.img", help="the image's path on dev_hdd0 (default: /linux/walnut.img)")
+    backups = os.path.join(os.getcwd(), "walnut-backups")
 
     # internal subcommand
-    i_parser = sub.add_parser("internal", help="install Walnut onto PS3 internal HDD over webMAN FTP")
+    i_parser = sub.add_parser("internal", parents=[ps3], help="install Walnut onto the PS3's internal disk over webMAN's FTP")
     i_parser.add_argument("--release-dir", default=default_release_dir(), required=default_release_dir() is None,
                           help="the unpacked release (default: this script's directory, in a release archive)")
-    i_parser.add_argument("--size", default="16G", help="stamped image size (e.g. 16G, default: 16G)")
+    i_parser.add_argument("--size", default="16G", help="the image's size, for good (e.g. 12G; default: 16G)")
     i_parser.add_argument("--swap-mib", type=int, default=1024, help="swap size in MiB (default: 1024)")
-    i_parser.add_argument("--host", default=os.environ.get("PS3_IP"), help="PS3 host/IP in GameOS (default: $PS3_IP)")
-    i_parser.add_argument("--port", type=int, default=21, help="FTP port (default: 21)")
-    i_parser.add_argument("--user", default="anonymous", help="FTP user (default: anonymous)")
-    i_parser.add_argument("--password", default="ps3", help="FTP password (default: ps3)")
-    i_parser.add_argument("--image", default="/linux/walnut.img", help="image path on dev_hdd0 (default: /linux/walnut.img)")
-    i_parser.add_argument("--uuid", help="image instance UUID (default: new random UUID)")
-    i_parser.add_argument("--force", action="store_true", help="force overwrite of existing image on dev_hdd0")
-    i_parser.add_argument("--skip-image", action="store_true", help="skip image upload if already uploaded")
-    i_parser.add_argument("--dry-run", action="store_true", help="dry-run mode: verify files and show plan without uploading")
+    i_parser.add_argument("--uuid", help="the image's UUID (default: a new random one)")
+    i_parser.add_argument("--force", action="store_true",
+                          help="replace a Walnut image already on the PS3 (asks first, and says what it erases)")
+    i_parser.add_argument("--skip-image", action="store_true",
+                          help="keep the image already on the PS3 and upload the rest (needs its --uuid)")
+    i_parser.add_argument("--dry-run", action="store_true", help="check the release and show the plan, without the PS3")
 
     # usb subcommand
-    u_parser = sub.add_parser("usb", help="install Walnut onto an external USB drive")
+    u_parser = sub.add_parser("usb", help="install Walnut onto a USB disk (a Linux PC)")
     u_parser.add_argument("--release-dir", default=default_release_dir(), required=default_release_dir() is None,
                           help="the unpacked release (default: this script's directory, in a release archive)")
-    u_parser.add_argument("--disk", required=True, help="target USB block device (e.g. /dev/sdX)")
-    u_parser.add_argument("--swap-gib", type=int, default=4, help="swap partition size in GiB (default: 4)")
+    u_parser.add_argument("--disk", help="the USB disk, e.g. /dev/sdX (default: pick it from a list)")
+    u_parser.add_argument("--swap-gib", type=int, default=None,
+                          help="swap partition size in GiB (default: 4, or 1 on disks under 14 GiB)")
     u_parser.add_argument("--dry-run", action="store_true", help="dry-run mode: check device and show commands without writing")
 
+    c_parser = sub.add_parser("check", parents=[ps3], help="what the PS3 has (free space, a Walnut install); writes nothing")
+    c_parser.add_argument("--size", default="16G", help="the image size to check the free space for (default: 16G)")
+    c_parser.add_argument("--save-trailer", metavar="FILE",
+                          help="save the last line of webMAN's reply to the listing (the free space) in FILE: the "
+                               "tests' fixture")
+
+    b_parser = sub.add_parser("backup", parents=[ps3], help="copy dev_hdd1's boot files and map to this PC")
+    b_parser.add_argument("--backups", default=backups, help="where backups go (default: ./walnut-backups)")
+    r_parser = sub.add_parser("repair", parents=[ps3], help="put dev_hdd1's boot files and map back from a backup")
+    r_parser.add_argument("--backups", default=backups, help="where backups are (default: ./walnut-backups)")
+    r_parser.add_argument("--from", dest="from_", metavar="DIR", help="this backup instead of the newest")
+    sub.add_parser("uninstall", parents=[ps3], help="remove Walnut from the PS3's internal disk (asks first)")
+
     args = parser.parse_args(argv)
+    if getattr(args, "image", None) is not None:   # every command on the PS3: the state folder is /linux/<name>
+        stamp_mod = get_stamp_module()
+        if not stamp_mod.image_ok(args.image):
+            sys.exit("!! " + stamp_mod.IMAGE_RULE % args.image)
+    cmds = {"internal": cmd_internal, "usb": cmd_usb, "check": cmd_check, "backup": cmd_backup,
+            "repair": cmd_repair, "uninstall": cmd_uninstall}
     try:
-        if args.cmd == "internal":
-            cmd_internal(args)
-        elif args.cmd == "usb":
-            cmd_usb(args)
-    except ValueError as e:
+        return cmds[args.cmd](args) or 0
+    except (ValueError, TooBig) as e:
         sys.exit(f"!! {e}")
-    return 0
+    except KeyboardInterrupt as e:
+        print()
+        sys.stderr.write("!! " + plain_error(e, args) + "\n")
+        return 130
+    except DiskToolError as e:   # lsblk, run_cmd
+        sys.exit(f"!! Can't read the PC's disks ({e}): is the disk's name right, and is it plugged in?")
+    except (OSError, EOFError, ftplib.Error) as e:
+        if not is_network_error(e):
+            sys.exit(f"!! {e}")
+        print()
+        sys.exit("!! " + plain_error(e, args))
 
 
 if __name__ == "__main__":

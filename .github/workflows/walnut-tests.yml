@@ -93,3 +93,30 @@ jobs:
       - name: The verdict of the suites and the commit checks
         if: steps.suites.outcome == 'failure' || steps.commits.outcome == 'failure'
         run: exit 1
+
+  windows:
+    # walnut-install's internal install runs on Windows (README.TXT: `py walnut-install`): its tests, and stamp.py's
+    # pure ones (the image's format, the rootfs scan, the boot menu). The USB install, ps3-imgmap and the C tools are
+    # Linux's and skip here. Python: 3.8, the oldest walnut-install supports (its version check;
+    # system/installer/README.md), and the newest.
+    name: "walnut-install on Windows (Python ${{ matrix.python }})"
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.14"]
+    steps:
+      - name: Check out with the files' own line ends (the tests read some byte for byte)
+        run: git config --global core.autocrlf false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+          persist-credentials: false
+      - name: walnut-install's tests
+        run: python -I system/installer/test_walnut_install.py
+      - name: stamp.py's tests (the image's format, the rootfs scan, the boot menu)
+        run: python -I tools/ssdimg/test_ssdimg.py StampFormat StampFiles

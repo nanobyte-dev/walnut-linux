@@ -9,7 +9,7 @@ boot OtherOS. The guide explains each.
 
 WHAT'S IN HERE
 
-  walnut-install, lib/stamp.py      the installer (Python 3, nothing else to install)
+  walnut-install, lib/stamp.py      the installer (Python 3.8 or newer, nothing else to install)
   dev_hdd0/                         what goes on the PS3's internal disk (GameOS's dev_hdd0)
     linux/walnut.img.xz               the 16 GiB disk image Walnut runs from, compressed
     linux/walnut-good/                a spare copy of the boot files (a recovery copy)
@@ -22,22 +22,57 @@ WHAT'S IN HERE
   SHA256SUMS                        checksums of all of the above
 
 
-INSTALL ON THE INTERNAL DISK WITH THE INSTALLER (Linux, macOS or Windows with Python 3)
+CHECK THE DOWNLOAD
 
-  The PS3 in GameOS, webMAN's FTP server on, the PC on a wired connection:
+  The installer checks the files in here against SHA256SUMS, and the downloaded .tar against the
+  SHA256SUMS next to it when you unpacked it in the download folder. The signature proves where they
+  come from; in the download folder (the key and its fingerprint are in the guide):
 
-    python3 walnut-install internal --host <the PS3's IP>      (smaller disk: --size 12G)
+    Linux, macOS:  gpg --verify SHA256SUMS.asc SHA256SUMS
+                   sha256sum -c SHA256SUMS     (macOS: shasum -a 256 -c SHA256SUMS)
+    Windows:       install Gpg4win (gpg4win.org), then in a Command Prompt:
+                   gpg --verify SHA256SUMS.asc SHA256SUMS
+                   certutil -hashfile walnut-@ID@.tar SHA256   (compare with SHA256SUMS)
 
-  It does every step below, with checks, and makes the image on the fly (no 16 GiB on your PC).
+
+INSTALL ON THE INTERNAL DISK WITH THE INSTALLER (Linux or Windows; macOS untested)
+
+  The PS3 in GameOS with webMAN's FTP server on, the PC on a wired connection, and 17 GB free on
+  the PS3's internal disk (the 16 GB image and 1 GB to spare; with --size 12G, 13 GB). In this
+  folder:
+
+    Linux:    python3 walnut-install internal --host <the PS3's IP>
+    Windows:  py walnut-install internal --host <the PS3's IP>
+
+  The XMB shows the PS3's IP under Settings, Network Settings, Settings and Connection Status List.
+  The installer does every step below, with checks, and makes the image on the fly (no 16 GiB on
+  your PC). It connects to the PS3 first and says in a sentence what is wrong if it can't. To see
+  what the PS3 has (its free space, a Walnut install) without changing anything on it:
+
+    python3 walnut-install check --host <the PS3's IP>          (Windows: py walnut-install ...)
+
+  If the upload stops (a cable, a power cut, Ctrl-C), run the same command again with --force
+  added. --force asks before it replaces what is on the PS3, and says whether your files are in it.
+
+  After the first boot, back in GameOS, keep a copy of the boot files and the image's map on your
+  PC (again after each kernel update; GameOS can lose them, and then Walnut doesn't start):
+
+    python3 walnut-install backup --host <the PS3's IP>        (into walnut-backups/ here)
+    python3 walnut-install repair --host <the PS3's IP>        (puts the newest one back)
+
+  After a repair, boot Walnut and run "sudo ps3-update-kboot" once. To remove Walnut from the
+  PS3 (it asks first, and leaves GameOS's files and other systems' menu entries alone):
+
+    python3 walnut-install uninstall --host <the PS3's IP>
 
 
 INSTALL ON THE INTERNAL DISK BY HAND (any FTP client, e.g. FileZilla; binary mode)
 
-  1. Check the files: sha256sum -c SHA256SUMS (on Windows: certutil -hashfile <file> SHA256, and
-     compare with SHA256SUMS).
+  1. Check the files (see CHECK THE DOWNLOAD; for the files in here, sha256sum -c SHA256SUMS in
+     this folder).
   2. Unpack dev_hdd0/linux/walnut.img.xz (xz -dk, or 7-Zip on Windows). The result, walnut.img, must
-     be exactly 17179869184 bytes. The PS3 needs that much free space on its internal disk, plus a
-     margin.
+     be exactly 17179869184 bytes. The PS3 needs 17 GB free on its internal disk (the image and
+     1 GB to spare).
   3. Connect to the PS3's FTP server (webMAN MOD, port 21, any login).
   4. Upload walnut.img to /dev_hdd0/linux/walnut.img (make the linux folder if it isn't there). Over
      a wired connection this takes about 15 minutes.
@@ -47,10 +82,11 @@ INSTALL ON THE INTERNAL DISK BY HAND (any FTP client, e.g. FileZilla; binary mod
   7. Petitboot's menu: if /dev_hdd1/kboot.conf doesn't exist, upload dev_hdd1/kboot.conf there. If
      it does, download it, add the walnut='...' and walnut-safe='...' lines from ours (replacing old
      walnut=, walnut-prev= and walnut-safe= lines, if any), and upload it back.
-  8. Last, upload dev_hdd1/linux/install/install.conf to /dev_hdd1/linux/install/install.conf. The
+  8. If you installed Walnut before with the same image name, delete /dev_hdd1/linux/walnut/state.
+  9. Last, upload dev_hdd1/linux/install/install.conf to /dev_hdd1/linux/install/install.conf. The
      first boot installs only when it finds this file, so an upload that stopped halfway never
      installs anything.
-  9. Boot OtherOS (fan setting first, see above) and pick "walnut" in Petitboot. The first boot
+ 10. Boot OtherOS (fan setting first, see above) and pick "walnut" in Petitboot. The first boot
      checks every block of the image, formats it and unpacks the system (several minutes), then asks
      for your user name and password.
 
@@ -60,9 +96,12 @@ INSTALL ON THE INTERNAL DISK BY HAND (any FTP client, e.g. FileZilla; binary mod
 
 INSTALL ON A USB DISK (a Linux PC; the disk is erased)
 
-    python3 walnut-install usb --disk /dev/sdX
+    python3 walnut-install usb
 
-  Then plug it into the PS3, boot OtherOS and pick "walnut-usb" in Petitboot.
+  It lists the USB disks with their model and size, and you pick one by its number (or name it with
+  --disk /dev/sdX). Then you type the disk's model to confirm. The disk needs at least 5 GiB (one
+  sold as 8 GB or bigger). Then plug it into the PS3, boot OtherOS and pick "walnut-usb" in
+  Petitboot.
 
   If Walnut doesn't start (a hang or a crash early in the boot), the safe entry boots the same system
   with conservative settings: "walnut-safe" for the internal install, "walnut-usb-safe" for a USB

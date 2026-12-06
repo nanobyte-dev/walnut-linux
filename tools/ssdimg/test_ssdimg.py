@@ -17,11 +17,12 @@ import shutil
 import subprocess
 import sys
 import unittest
+import unittest.mock
 import uuid
 import zlib
 
 # The root helpers ignore their test seams as root (they would act on this host's /etc and swap): never run as root.
-if os.geteuid() == 0:
+if hasattr(os, "geteuid") and os.geteuid() == 0:
     sys.exit("%s: refuses to run as root (the scripts under test ignore their test seams as root and would touch this host)" % __file__)
 from pathlib import Path
 
@@ -31,6 +32,11 @@ SCRATCH = ROOT / "build" / "tmp" / "ssdimg" / "unit"
 SAFE = ROOT / "packages/walnut/system/ps3-boot/safe.args"
 sys.path.insert(0, str(HERE))
 import stamp  # noqa: E402
+
+# stamp.py's pure parts (StampFormat, StampFiles) also run on Windows, where walnut-install runs (CI's windows
+# job); ps3-imgmap, the C tools and the root helpers are Linux's
+LINUX = sys.platform.startswith("linux")
+linux_only = unittest.skipUnless(LINUX, "Linux only")
 
 
 def load_imgmap(env):
@@ -100,20 +106,24 @@ class StampFormat(unittest.TestCase):
         SCRATCH.mkdir(parents=True, exist_ok=True)
         f = SCRATCH / "dry.img"
         r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "dry-run", "--mib", "2", "--uuid", str(UID),
-                            "--out", str(f)], capture_output=True, text=True)
+                            "--out", str(f)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(f.stat().st_size, 2 << 20)
         r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "check", str(f), "--uuid", str(UID)],
-                           capture_output=True, text=True)
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
         self.assertEqual(r.returncode, 0, r.stdout)
         with open(f, "r+b") as fh:   # a block moved: caught
             fh.seek(8192)
             fh.write(stamp.block(UID.bytes, 4096))
-        r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "check", str(f)], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "check", str(f)], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("1 bad", r.stdout)
         f.unlink()
 
+    @linux_only
     def test_both_tools_agree(self):
         m = load_imgmap({})
         for o in (0, 4096, 1 << 20, 5 << 32):
@@ -124,8 +134,9 @@ class StampFormat(unittest.TestCase):
             self.assertEqual(m.expected(UID.bytes, a, n), whole[a:a + n], (a, n))
 
 
+@linux_only
 class Extents(unittest.TestCase):
-    m = load_imgmap({})
+    m = load_imgmap({}) if LINUX else None   # ps3-imgmap imports fcntl: loaded on Linux only
 
     def test_merge(self):
         self.assertEqual(self.m.merge([(0, 100, 4), (4, 104, 4), (8, 200, 4), (12, 204, 4), (16, 108, 4)]),
@@ -414,8 +425,8 @@ class Pipeline(unittest.TestCase):
 
 
 def build_boot_tool():
-    """ps3-imgmap-boot.c with the host's gcc (the pure parts: check, tables); None without gcc"""
-    if not shutil.which("gcc"):
+    """ps3-imgmap-boot.c with the host's gcc (the pure parts: check, tables); None without gcc or off Linux"""
+    if not LINUX or not shutil.which("gcc"):
         return None
     out = SCRATCH / "ps3-imgmap-boot"
     if not out.exists():
@@ -613,50 +624,11 @@ class InstallManifest(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("/linux/install/", p.stdout + p.stderr)
 
-    def test_prepare(self):
-        """stamp.py prepare (the release archive): its install.conf passes the initramfs's reader, its
-        image unpacks to stamped blocks of that uuid, the boot files are where kboot.conf says, and the
-        menu has walnut-safe from the system's safe.args (the package's file, as the image has it)"""
-        import tarfile
-        d = SCRATCH / "prepare"
-        shutil.rmtree(d, ignore_errors=True)
-        (d / "in").mkdir(parents=True)
-        with tarfile.open(d / "in/rootfs.tar.xz", "w:xz") as tf:
-            for name, data in (("./etc/hostname", b"walnut\n"), ("./usr/share/ps3-boot/safe.args", SAFE.read_bytes())):
-                info = tarfile.TarInfo(name)
-                info.size = len(data)
-                tf.addfile(info, io.BytesIO(data))
-        for n in ("vmlinux", "initrd"):
-            (d / "in" / n).write_bytes(n.encode())
-        (d / "in/r.args").write_text("quiet\n")
-        r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "prepare", "--size", "260M", "--swap-mib", "0",
-                            "--rootfs", str(d / "in/rootfs.tar.xz"), "--kernel", str(d / "in/vmlinux"),
-                            "--initrd", str(d / "in/initrd"), "--release", "6.12.1+ps3.1", "--args-file",
-                            str(d / "in/r.args"), "--uuid", str(UID), "--out", str(d / "out")],
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        p = subprocess.run([str(self.tool), "install-conf", str(d / "out/dev_hdd1/linux/install/install.conf")],
-                           capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("uuid=%s\n" % UID, p.stdout)
-        img = d / "walnut.img"
-        with lzma.open(d / "out/dev_hdd0/linux/walnut.img.xz") as src, open(img, "wb") as dst:
-            shutil.copyfileobj(src, dst, 16 * stamp.MIB)
-        self.assertEqual(img.stat().st_size, 260 * stamp.MIB)
-        c = subprocess.run([sys.executable, str(HERE / "stamp.py"), "check", str(img), "--uuid", str(UID)],
-                           capture_output=True, text=True)
-        self.assertEqual(c.returncode, 0, c.stdout)
-        kboot = (d / "out/dev_hdd1/kboot.conf").read_text()
-        self.assertIn("walnut='/linux/boot/vmlinux-6.12.1+ps3.1 initrd=/linux/boot/initrd-walnut.img ", kboot)
-        walnut = [l for l in kboot.splitlines() if l.startswith("walnut=")]
-        self.assertEqual(len(walnut), 1, kboot)
-        self.assertEqual([l.split("=", 1)[0] for l in kboot.splitlines() if "='" in l], ["walnut", "walnut-safe"])
-        self.assertIn("walnut-safe=" + walnut[0][len("walnut="):-1] + " spu_base.enum_shared=0'", kboot.splitlines())
-        self.assertEqual((d / "out/dev_hdd0/linux/walnut-good/kboot.conf").read_text(), kboot)
-        for f in ("dev_hdd1/linux/boot/vmlinux-6.12.1+ps3.1", "dev_hdd1/linux/boot/initrd-walnut.img",
-                  "dev_hdd0/linux/walnut-good/vmlinux-6.12.1+ps3.1", "dev_hdd0/linux/walnut-good/kboot.conf"):
-            self.assertTrue((d / "out" / f).is_file(), f)
-        shutil.rmtree(d)
+
+class StampFiles(unittest.TestCase):
+    """stamp.py's rootfs scan, safe.args parser and dev_hdd1 menu: pure Python, on Linux and Windows"""
+    def setUp(self):
+        SCRATCH.mkdir(parents=True, exist_ok=True)
 
     def test_safe_args_parser(self):
         """stamp.py's safe.args parser keeps the words ps3-update-kboot and ps3-hdd1-boot keep (the same
@@ -721,6 +693,114 @@ class InstallManifest(unittest.TestCase):
                 info.size = n
                 tf.addfile(info, io.BytesIO(b"x" * n))
         self.assertEqual(stamp.unpacked_size(t), (4096 + 4096) + (4096 + 8192))
+
+    def test_prepare(self):
+        """stamp.py prepare (the release archive): its install.conf passes the initramfs's reader, its
+        image unpacks to stamped blocks of that uuid, the boot files are where kboot.conf says, and the
+        menu has walnut-safe from the system's safe.args (the package's file, as the image has it). Off Linux
+        (no C reader) the manifest's uuid is read as text; without xz it skips"""
+        import tarfile
+        if not shutil.which("xz"):
+            self.skipTest("no xz")
+        d = SCRATCH / "prepare"
+        shutil.rmtree(d, ignore_errors=True)
+        (d / "in").mkdir(parents=True)
+        with tarfile.open(d / "in/rootfs.tar.xz", "w:xz") as tf:
+            for name, data in (("./etc/hostname", b"walnut\n"), ("./usr/share/ps3-boot/safe.args", SAFE.read_bytes())):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+        for n in ("vmlinux", "initrd"):
+            (d / "in" / n).write_bytes(n.encode())
+        (d / "in/r.args").write_text("quiet\n")
+        r = subprocess.run([sys.executable, str(HERE / "stamp.py"), "prepare", "--size", "260M", "--swap-mib", "0",
+                            "--rootfs", str(d / "in/rootfs.tar.xz"), "--kernel", str(d / "in/vmlinux"),
+                            "--initrd", str(d / "in/initrd"), "--release", "6.12.1+ps3.1", "--args-file",
+                            str(d / "in/r.args"), "--uuid", str(UID), "--out", str(d / "out")],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tool = build_boot_tool()   # the initramfs's reader: Linux and gcc only
+        if tool is not None:
+            p = subprocess.run([str(tool), "install-conf", str(d / "out/dev_hdd1/linux/install/install.conf")],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("uuid=%s\n" % UID, p.stdout)
+        self.assertIn("uuid %s\n" % UID, (d / "out/dev_hdd1/linux/install/install.conf").read_text())
+        img = d / "walnut.img"
+        with lzma.open(d / "out/dev_hdd0/linux/walnut.img.xz") as src, open(img, "wb") as dst:
+            shutil.copyfileobj(src, dst, 16 * stamp.MIB)
+        self.assertEqual(img.stat().st_size, 260 * stamp.MIB)
+        c = subprocess.run([sys.executable, str(HERE / "stamp.py"), "check", str(img), "--uuid", str(UID)],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+        self.assertEqual(c.returncode, 0, c.stdout)
+        kboot = (d / "out/dev_hdd1/kboot.conf").read_text()
+        self.assertIn("walnut='/linux/boot/vmlinux-6.12.1+ps3.1 initrd=/linux/boot/initrd-walnut.img ", kboot)
+        walnut = [l for l in kboot.splitlines() if l.startswith("walnut=")]
+        self.assertEqual(len(walnut), 1, kboot)
+        self.assertEqual([l.split("=", 1)[0] for l in kboot.splitlines() if "='" in l], ["walnut", "walnut-safe"])
+        self.assertIn("walnut-safe=" + walnut[0][len("walnut="):-1] + " spu_base.enum_shared=0'", kboot.splitlines())
+        self.assertEqual((d / "out/dev_hdd0/linux/walnut-good/kboot.conf").read_text(), kboot)
+        for f in ("dev_hdd1/linux/boot/vmlinux-6.12.1+ps3.1", "dev_hdd1/linux/boot/initrd-walnut.img",
+                  "dev_hdd0/linux/walnut-good/vmlinux-6.12.1+ps3.1", "dev_hdd0/linux/walnut-good/kboot.conf"):
+            self.assertTrue((d / "out" / f).is_file(), f)
+        shutil.rmtree(d)
+
+    def test_scan_rootfs_under_windows_path_rules(self):
+        """a tar name is POSIX on every PC: Windows's normpath (backslashes) must not hide safe.args (H2)"""
+        import ntpath
+        import tarfile
+        from types import SimpleNamespace
+        t = SCRATCH / "w.tar.xz"
+        with tarfile.open(t, "w:xz") as tf:
+            info = tarfile.TarInfo("./usr/share/ps3-boot/safe.args")
+            info.size = 4
+            tf.addfile(info, io.BytesIO(b"a=1\n"))
+        self.assertEqual(ntpath.normpath("./usr/share/ps3-boot/safe.args"), "usr\\share\\ps3-boot\\safe.args")
+        with unittest.mock.patch.object(stamp, "os", SimpleNamespace(path=ntpath)):
+            self.assertEqual(stamp.scan_rootfs(t)[1], "a=1\n")
+
+    def test_menu_lines_and_state_dir(self):
+        """Walnut's lines of a kboot.conf (walnut, walnut-prev, walnut-safe) apart from the rest; the headers
+        stamp.py and ps3-hdd1-boot write are neither, so they don't pile up; the image's state folder"""
+        old = (b"# Petitboot's menu on dev_hdd1: the internal install's entries, written by ps3-hdd1-boot\n"
+               b"walnut='a'\nwalnut-prev='b'\nwalnut-safe='c'\nwalnut-usb='d'\n# mine\nother='e'\n")
+        self.assertEqual(stamp.menu_lines(old), (["walnut='a'", "walnut-prev='b'", "walnut-safe='c'"],
+                                                 ["walnut-usb='d'", "# mine", "other='e'"]))
+        self.assertEqual(stamp.menu_lines(None), ([], []))
+        menu = stamp.install_menu("walnut='x'", stamp.install_menu("walnut='y'", old)).decode()
+        self.assertEqual(menu.count("# Petitboot's menu"), 1, menu)
+        self.assertEqual(stamp.state_dir("/linux/walnut.img"), "/linux/walnut")
+        self.assertEqual(stamp.state_dir("/linux/other-2.img"), "/linux/other-2")
+        # only /linux/<name>.img, <name> not starting with a dot: never /linux/. or /linux/.. (the initramfs's rule)
+        for bad in ("/linux/os/other.img", "/linux/..img", "/linux/...img", "/linux/.img", "/linux/../x.img",
+                    "linux/walnut.img", "/linux/walnut",
+                    # dev_hdd1's shared folders: uninstall would clear /linux/boot, every system's kernels
+                    "/linux/boot.img", "/linux/install.img", "/linux/BOOT.img", "/linux/Install.img"):
+            self.assertFalse(stamp.image_ok(bad), bad)
+            with self.assertRaises(ValueError):
+                stamp.state_dir(bad)
+        self.assertTrue(stamp.image_ok("/linux/walnut.img"))
+        self.assertTrue(stamp.image_ok("/linux/boot2.img"))
+
+
+    def test_reads_have_a_limit_and_server_text_is_clean(self):
+        """ftp_get stops past its limit (a planted kboot.conf can't fill the PC's memory); the server's greeting
+        is printed without control characters"""
+        class Ftp:
+            sent = 0
+
+            def retrbinary(self, cmd, callback):
+                for _ in range(64):
+                    self.sent += 1 << 20
+                    callback(bytes(1 << 20))
+        f = Ftp()
+        with self.assertRaises(ValueError) as cm:
+            stamp.ftp_get(f, "/dev_hdd1/kboot.conf")
+        self.assertIn("/dev_hdd1/kboot.conf on the PS3 is bigger than 64 KiB", str(cm.exception))
+        self.assertEqual(f.sent, 1 << 20)
+        self.assertEqual(stamp.clean("220 \x1b[2Jok\r\n\x07"), "220 ?[2Jok  ?")
 
 
 class FakeGuard:
@@ -906,8 +986,8 @@ class GuardPhaseA(Pipeline):
 
 def build_boot_tool_fake():
     """ps3-imgmap-boot.c's test build: the guard's sysfs I/O replaced by guard-fake.h, on the kernel's
-    ps3disk_guard.h from the patch; None without gcc"""
-    if not shutil.which("gcc"):
+    ps3disk_guard.h from the patch; None without gcc or off Linux"""
+    if not LINUX or not shutil.which("gcc"):
         return None
     out = SCRATCH / "ps3-imgmap-boot-fake"
     if not out.exists():
@@ -1288,6 +1368,27 @@ class CopyTree(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(">> not copied, mounted under %s: %s/alice/share" % (self.src, self.src), out)
         self.assertFalse(self.log.exists())
+
+
+class FailScreen(unittest.TestCase):
+    """tools/ssdimg/initrd/init's failure screen: plain words first, the strings vm-e2e.sh waits for, 80 columns"""
+    def test_the_screen(self):
+        s = (ROOT / "tools/ssdimg/initrd/init").read_text()
+        a = s.index('\tif [ "$MADE" = 1 ]; then', s.index("fail() {"))
+        b = s.index('\tttys="tty1"', a)
+        block = s[a:b].replace("banner failed", "echo BANNER:")
+        sh = ('STEPS=5 STEPN=3 MADE=1 HDD1_WROTE=1 LOG=/run/ps3ssd.log STEP="a step"\nset -- "the reason"\n' + block +
+              '\nprintf "%s\\n" "$msg"')
+        out = subprocess.run(["bash", "--posix", "-c", sh], capture_output=True, text=True, check=True).stdout
+        lines = out.splitlines()
+        self.assertTrue(all(len(l) <= 80 for l in lines), [l for l in lines if len(l) > 80])
+        text = "\n".join(lines)
+        self.assertLess(text.index("Walnut could not start"), text.index("Failed at: a step"))
+        self.assertLess(text.index("the reason"), text.index("the SSD root was NOT started"))
+        self.assertLess(text.index("NOT started"), text.index("reboot -f"))       # vm-e2e.sh waits for 'reboot -f'
+        self.assertIn("walnut-safe", text)
+        self.assertNotIn("walnut-prev", text)
+        self.assertNotIn("mirror", s)
 
 
 if __name__ == "__main__":
