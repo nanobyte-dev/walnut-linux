@@ -18,7 +18,7 @@
 #       build/rootfs/debian-ppc64.tar; - reads it from stdin and needs --yes) is extracted with
 #       owners, modes and xattrs, then: /etc/fstab (root /dev/mapper/ps3root, swap /dev/mapper/ps3swap
 #       noauto for ps3-vswap, the USB root at /mnt/usbroot noauto, no USB swap), hostname and hosts,
-#       SSH host keys, Bluetooth pairings, NetworkManager connections, /home/tibi (unless --no-home),
+#       SSH host keys, Bluetooth pairings, NetworkManager connections, /home with every user's home (unless --no-home),
 #       /var/tmp/bench and /var/tmp/ps3-bench's state (not its run directories), /var/lib/ps3-imgmap
 #       (for reference), a oneshot unit that gives udev the initramfs's dm devices (ps3ssd-udev),
 #       and /var/lib/ps3ssd/packages-from-usb.txt: pkg=version of every package installed here
@@ -163,14 +163,17 @@ print(len(m), sum(b - a for a, b in m))' $STATE/ps3ssd.table $STATE/ps3ssd-swap.
 }
 
 # --- install ----------------------------------------------------------------------------------------
-copy_tree() {	# copy_tree SRC DSTDIR [tar options]: SRC (a path) into DSTDIR with owners, modes, xattrs
-	local src=$1 dst=$2; shift 2
+copy_tree() {	# copy_tree SRC DSTDIR [tar options]: SRC (a path) into DSTDIR with owners, modes, xattrs. Only SRC's
+	# own file system: what is mounted below it (a network share, a USB disk) stays out, and is named
+	local src=$1 dst=$2 other; shift 2
 	[ -e "$src" ] || return 0
+	other=$(findmnt -rn -o TARGET | awk -v p="$src/" 'index($0, p) == 1' | paste -sd ' ') || other="(findmnt failed)"
+	[ -z "$other" ] || say "not copied, mounted under $src: $other"
 	do_ mkdir -p "$dst"
-	if [ $DRY = 1 ]; then echo "[dry-run] copy $src -> $dst/ ($(du -sh "$src" 2>/dev/null | cut -f1))"; return 0; fi
-	tar -C "$(dirname "$src")" --xattrs --xattrs-include='*' "$@" -cf - "$(basename "$src")" |
+	if [ $DRY = 1 ]; then echo "[dry-run] copy $src -> $dst/ ($(du -shx "$src" 2>/dev/null | cut -f1))"; return 0; fi
+	tar -C "$(dirname "$src")" --one-file-system --xattrs --xattrs-include='*' "$@" -cf - "$(basename "$src")" |
 		tar -C "$dst" -xp --numeric-owner --xattrs --xattrs-include='*' -f -
-	say "copied $src ($(du -sh "$src" 2>/dev/null | cut -f1))"
+	say "copied $src ($(du -shx "$src" 2>/dev/null | cut -f1))"
 }
 
 write() {	# write FILE: stdin into FILE (printed with --dry-run)
@@ -255,7 +258,7 @@ EOF
 	say "SSH host keys, Bluetooth pairings, Wi-Fi connections copied"
 	# /etc/default/ps3-vswap is not copied: PS3_VSWAP_DM is Phase A's swap arm; the SSD root backs the
 	# VRAM swap with /dev/mapper/ps3swap directly (fstab)
-	if [ $HOME_COPY = 1 ]; then copy_tree $R/home/tibi $MNT/home; fi
+	if [ $HOME_COPY = 1 ]; then copy_tree $R/home $MNT; fi	# every user's home, whatever the names
 	copy_tree $R/var/tmp/bench $MNT/var/tmp
 	if [ -d $R/var/tmp/ps3-bench ]; then	# the bench's state, not its run directories (<stamp>-<game>-<variant>)
 		copy_tree $R/var/tmp/ps3-bench $MNT/var/tmp --exclude='ps3-bench/[0-9][0-9][0-9][0-9]*-*'

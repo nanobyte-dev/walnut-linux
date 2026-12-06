@@ -1,12 +1,15 @@
 #!/bin/bash
 # webcam-audio.sh [SECONDS] [out.wav]: records the room through the webcam's microphone (the BRIO
-# next to the TV) and prints what it heard, for checks without the user at the TV: the PS3's fan
+# next to the TV) and prints what it heard, for checks without anyone at the TV: the PS3's fan
 # (loudness, low-frequency energy) and game audio (white noise vs music: spectral flatness).
 #   SECONDS  default 10;  out.wav default build/bench-cam/audio-<stamp>.wav
 # Output: rms_dbfs (loudness), peak_dbfs, band shares (<300 Hz fan rumble, 300-2k, 2k-8k, >8k hiss),
 # flatness (0..1; white noise ~0.5+, music and speech ~0.1-0.3, a quiet room with fan ~0.2-0.4),
 # the strongest frequency. Numbers compare runs in the same room; they aren't calibrated SPL.
 # Env: WEBCAM_MIC (default: the BRIO's PipeWire source by name).
+# The maintainer's own tool, for the camera and microphone beside their TV: nothing here is needed to test or
+# measure Walnut. What a game showed is checked from the harness's xwd screenshots (shots/ in each run
+# directory, PNGs after make bench-pull); a person at the TV judges the sound.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SECS=${1:-10}

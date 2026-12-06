@@ -1,5 +1,10 @@
 #!/bin/bash
-# abba-batch.sh: boot 2's same-boot A/B of ps3rsx (run on the PS3 as tibi, under `nohup setsid`: a
+# abba-batch.sh: a same-boot A/B of ps3rsx or Mesa on the PS3. Quick start (docs/AB-TESTING.md has every step):
+#   tools/rsx-ab/arms-prep.sh build/debs/ps3rsx-ps3/ps3rsx-modules-<release>_<version>_ppc64.deb    on the PC
+#     then copy tools/rsx-ab and build/tmp/rsx-ab/arms to the PS3's /var/tmp/rsx-ab, and make bench-push
+#   tools/ps3 ssh 'nohup setsid /var/tmp/rsx-ab/abba-batch.sh > /var/tmp/rsx-ab/abba.log 2>&1 < /dev/null &'
+#   make bench-pull; tools/rsx-ab/abba-report.py build/bench/rsx-arms.log build/bench/<date>T*   once the desktop is back
+# The reference: boot 2's same-boot A/B of ps3rsx (run on the PS3 as the desktop user, under `nohup setsid`: a
 # `systemd-run --user` unit dies with the user manager when the harness's quiet ends the last session;
 # the harness from `make bench-push`, BENCH=/var/tmp/bench with run.sh in its harness/; the arms from
 # arms-prep.sh in /var/tmp/rsx-ab). RSX_ARM, DESK: other rsx-arm.sh and desktop-cases.sh (tests).
@@ -15,7 +20,7 @@
 # EXTRA="C:test_clear_off=1" adds arms after the ABBA (ARM:PARAM=VALUE,..., e.g. the test-switch
 # build with clearing off, to attribute a cost to it). CASES="..." runs a subset (names as above).
 # Then the desktop comes back. Read the results on the PC: make bench-pull, then
-# tools/rsx-ab/abba-report.py build/tmp/rsx-ab/rsx-arms.log build/bench/ps3-bench-<stamp>-*.
+# tools/rsx-ab/abba-report.py build/bench/rsx-arms.log build/bench/<UTC stamp>-* (this batch's run directories).
 # ARM_ENV_<arm>="NAME=VALUE ...": environment of one arm's runs, as the bench harness's BENCH_<NAME> tokens (an arm
 # that is the same Mesa as another with a switch on: mesa-arms-prep.sh MESA_ARM_ALIASES="C:B D:B").
 # MESA_AB=1: a Mesa A/B instead (old Mesa against new, the ps3rsx build unchanged): the arms are two Mesa
@@ -50,7 +55,9 @@ fi
 export MESA_BASE_LD=${LD_LIBRARY_PATH-}	# what a Mesa arm's LD_LIBRARY_PATH keeps behind its own
 n_arms=$(( $(wc -w <<<"$ARMS") + $(wc -w <<<"${EXTRA:-}") ))
 export BATCH_NAME=rsxab BATCH_TOTAL=$(( n_arms * $(wc -w <<<"$CASES") ))
-rm -f /dev/shm/ps3-bench.batchpos
+posdir=$(mktemp -d)	# run.sh's "Test K of N" counter, in a directory only this user can write
+trap 'rm -rf "$posdir"' EXIT
+export BATCH_POS_FILE=$posdir/pos
 
 exception() { grep -q -e 'graph exception' -e 'GPU stopped' <<<"$(sudo dmesg)"; }
 

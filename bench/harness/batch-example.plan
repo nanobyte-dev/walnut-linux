@@ -1,0 +1,16 @@
+# An example plan for batch.sh: three smoke runs, then a small same-boot A/B (base against a variant,
+# in the order A B B A). Copy it, change the lines, and run it on the PS3:
+#   nohup setsid /var/tmp/bench/harness/batch.sh my.plan > batch.log 2>&1 < /dev/null &
+# One run a line: [timeout=DURATION] [NAME=VALUE...] smoke|bench GAME [VARIANT]. `run.sh list` on the PS3
+# shows the games and their variants; run.sh's header explains the switches (STALLS=1, SHOTS=auto, ...).
+
+# first launches: picture, sound and errors (screenshots are on by default in smoke runs)
+smoke neverball
+smoke openarena gl2min
+timeout=15m smoke supertuxkart        # a heavier game: a hard limit of its own
+
+# an A/B of one setting, same boot, A B B A, with the stall recorder on
+STALLS=1 bench neverball base
+STALLS=1 bench neverball nomip
+STALLS=1 bench neverball nomip
+STALLS=1 bench neverball base

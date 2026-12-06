@@ -1,12 +1,14 @@
 #!/bin/bash
 # deploy.sh: puts walnut.nanobyte.dev's server side in place (docs/release/ALPHA.md M4); idempotent.
 # On WALNUT_HOST (config.local.mk), in /data/nanobyte/Walnut:
-#   walnut-repo    nginx for www/ (read-only): apt/, download/, licensed/ (basic auth:
-#                  WALNUT_LICENSED_USER/PASS), status/; never restarted by a site update
+#   walnut-repo    nginx for www/ (read-only): apt/, download/, licensed/ (basic auth: WALNUT_LICENSED_USER
+#                  and the password tools/secret.sh WALNUT_LICENSED_PASS gives), status/; never restarted by a
+#                  site update
 #   walnut-site    nginx with the site built in (walnut-site:<id>, walnut-watch)
 #   walnut-aptcache  apt-cacher-ng for Debian's snapshot (snapshot.debian.org throttles), served under
 #                  /debian-snapshot/ for the pinned dates only
-#   walnut-ccache  ccache's remote storage (GET/PUT, login WALNUT_CCACHE_AUTH), /ccache/, trimmed daily to 25 GB
+#   walnut-ccache  ccache's remote storage (GET/PUT, login tools/secret.sh WALNUT_CCACHE_AUTH), /ccache/, trimmed
+#                  daily to 25 GB
 #   walnut-upload  sshd + rrsync as an ordinary user on port 2223: uploads into incoming/ only, with
 #                  the keys in deploy-keys.pub (its host key is made once and pinned in known_hosts)
 #   walnut-watch   (bin/, systemd path unit + timer, as the directory's owner) publishes what lands
@@ -20,8 +22,8 @@
 # `nginx -t` fails). The systemd units need sudo. Content is published by uploads, never by this.
 set -euo pipefail
 cd "$(dirname "$0")"
-{ read -r host; read -r user; read -r pass; read -r ccache_auth; } < <(../../tools/config-get.sh WALNUT_HOST WALNUT_LICENSED_USER WALNUT_LICENSED_PASS WALNUT_CCACHE_AUTH)
-[ -n "$host" ] && [ -n "$user" ] && [ -n "$pass" ] && [ -n "$ccache_auth" ] || { echo "!! set WALNUT_HOST, WALNUT_LICENSED_USER, WALNUT_LICENSED_PASS, WALNUT_CCACHE_AUTH (user:password) in config.local.mk" >&2; exit 2; }
+{ IFS= read -r host; IFS= read -r user; } < <(../../tools/config-get.sh WALNUT_HOST WALNUT_LICENSED_USER)
+[ -n "$host" ] || { echo "!! set WALNUT_HOST (the server's SSH host) in config.local.mk" >&2; exit 2; }
 [ -s deploy-keys.pub ] || { echo "!! no deploy-keys.pub (the upload keys' public halves)" >&2; exit 2; }
 # the keys' comments say what each is for; a comment that cannot be read stops the deploy before anything is written
 auth=$(python3 -I deploy_keys.py authorized deploy-keys.pub) || exit 2
@@ -63,6 +65,14 @@ if [ "${1:-}" = --rules ]; then
 	echo ">> rules installed from $commit"
 	exit 0
 fi
+
+# The two logins the server checks (its htpasswd files, below): the licensed suite's and the shared ccache's.
+# Read before anything on the server changes, from tools/secret.sh (config.local.mk, a file only you can
+# read, WALNUT_SECRET_CMD, or asked on the terminal)
+[ -n "$user" ] || { echo "!! set WALNUT_LICENSED_USER (the licensed suite's user) in config.local.mk" >&2; exit 2; }
+pass=$(../../tools/secret.sh --prompt WALNUT_LICENSED_PASS) || exit 2
+ccache_auth=$(../../tools/secret.sh --prompt WALNUT_CCACHE_AUTH) || exit 2
+[[ $ccache_auth == ?*:?* ]] || { echo "!! the shared ccache's login (WALNUT_CCACHE_AUTH) is user:password" >&2; exit 2; }
 
 # the server's umask is 002: modes are set here, sshd (StrictModes) refuses group-writable key dirs
 ssh "$host" "umask 022; mkdir -p $DIR/{incoming/{site,download,apt,licensed},www/{apt,download,licensed},site,state,bin,keys,upload-keys,repo-conf}

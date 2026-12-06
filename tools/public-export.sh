@@ -1,6 +1,9 @@
 #!/bin/bash
-# public-export.sh [DIR]: the public GitHub copy of this repository (docs/release/ALPHA.md M8). A fresh
-# clone of main into DIR (default /mnt/data_linux/Temp/ps3/walnut-public, or $WALNUT_PUBLIC_DIR), its
+# public-export.sh DIR: the public GitHub copy of this repository (docs/release/ALPHA.md M8). Retired since
+# GitHub became the main repository (make public-push refuses); kept for the archive's history only.
+# A fresh clone of main into DIR (or $WALNUT_PUBLIC_DIR; one of the two is needed). DIR is deleted first, so
+# it must be new, empty, or an earlier export (marked by its git setting walnut.publicExport); any other
+# directory is refused, and so are this repository, a directory that holds it, and your home. Then its
 # commit messages without the AI attribution trailers (exact lines only: "Co-Authored-By: Claude...",
 # "Claude-Session: ...", "Generated with [Claude Code]..."), then a scan of the whole history that
 # stops on anything that must never be public (tools/public-strip-blobs.txt lists blobs left out, e.g. a
@@ -16,12 +19,23 @@
 # history has exactly main's commits. The rewrite is deterministic: running it again on a
 # longer main gives the same commit IDs for the old commits, so the public repository fast-forwards.
 # tools/public-scan.py then reads every object (warn-only; WALNUT_EXPORT_SCAN=enforce stops on a finding).
-# Nothing is pushed: the push to github.com/nanobyte-dev is the user's step (printed at the end).
+# Nothing is pushed: the push to github.com/nanobyte-dev is the maintainer's step (printed at the end).
 # Needs git-filter-repo (pip install --user git-filter-repo).
 set -euo pipefail
+DIR=${1:-${WALNUT_PUBLIC_DIR:-}}
+[ -n "$DIR" ] || { echo "!! where should the export go? tools/public-export.sh DIR, or set WALNUT_PUBLIC_DIR" >&2; exit 2; }
+DIR=$(realpath -m -- "$DIR")	# from where you are, before the cd below
 cd "$(dirname "$0")/.."
-SRC=$PWD
-DIR=${1:-${WALNUT_PUBLIC_DIR:-/mnt/data_linux/Temp/ps3/walnut-public}}
+SRC=$(pwd -P)
+# DIR is deleted and made again below: never this repository or what holds it, only a new or empty
+# directory, or an earlier export (marked when it was made)
+home=$(realpath -m -- "${HOME:-/}")
+case $SRC/ in "$DIR"/*) echo "!! $DIR is this repository, or holds it: give a directory of its own" >&2; exit 2 ;; esac
+[ "$DIR" != "$home" ] && [ "$DIR" != / ] || { echo "!! $DIR is your home or /: give a directory of its own" >&2; exit 2; }
+if [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null || echo x)" ] &&
+	{ [ ! -f "$DIR/.git/config" ] || [ "$(git config --file "$DIR/.git/config" --get walnut.publicExport 2>/dev/null)" != true ]; }; then
+	echo "!! $DIR isn't empty and isn't an earlier export: give a new or empty directory" >&2; exit 2
+fi
 command -v git-filter-repo >/dev/null || { echo "!! git-filter-repo is missing: pip install --user git-filter-repo" >&2; exit 2; }
 # text to replace in every file of every commit: an untracked local file (it names what it hides, so
 # it can't be published itself), one filter-repo expression per line (regex:...==>...)
@@ -43,9 +57,10 @@ done
 # newer Pythons (it would replace nothing inside a line), is refused rather than trusted
 grep -q '[^[:space:]]' "$REPL" || { echo "!! $REPL has no pattern" >&2; exit 2; }
 ! grep -q '^glob:' "$REPL" || { echo "!! $REPL: glob: entries aren't supported (write them as regex:)" >&2; exit 2; }
-rm -rf "$DIR"
+rm -rf --one-file-system "$DIR"
 git clone -q --no-local --single-branch --branch main "$SRC" "$DIR"
 cd "$DIR"
+git config walnut.publicExport true	# the mark that lets a later export replace this directory
 git remote remove origin
 grep -Eo '^[0-9a-f]{40}' "$SRC/tools/public-strip-blobs.txt" > "$DIR/.git/strip-blobs" || true
 # the licensed packages' directories, never public (a commit from before the 2026-10-26 layout has none);
@@ -107,5 +122,5 @@ python3 -I "$SRC/tools/public-scan.py" "$DIR" --lfs "$lfsdir" --replace "$REPL" 
 n=$(git rev-list --count main)
 echo ">> $DIR: $n commits, $(git rev-parse --short main), attribution trailers removed"
 if [ $bad = 1 ]; then echo "!! not ready to publish (see above)"; exit 1; fi
-echo ">> history scan clean. To publish (the user's step):"
+echo ">> history scan clean. To publish (the maintainer's step):"
 echo "   git -C $DIR remote add origin git@github.com:nanobyte-dev/walnut-linux.git && git -C $DIR push -u origin main"

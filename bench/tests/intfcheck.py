@@ -201,7 +201,7 @@ def live_checks(exe, tmp):
     d = tmp / "live"
     (d / "input").mkdir(parents=True)
     (d / "sess").mkdir()
-    (d / "sess" / "5").write_text("USER=tibi\nSERVICE=sshd\n")
+    (d / "sess" / "5").write_text("USER=player\nSERVICE=sshd\n")
     vt, kmsg, pidf, stop, log = d / "active", d / "kmsg", d / ".pid", d / "stop", d / "interference.log"
     vt.write_text("tty8\n")
     kmsg.write_text("6,1,1,-;old line before the start: USB disconnect\n")
@@ -249,7 +249,7 @@ def live_checks(exe, tmp):
     st.write_text("")
     st.unlink()
     rew = d / "sess" / ".#5def"
-    rew.write_text("USER=tibi\nSERVICE=sshd\n")
+    rew.write_text("USER=player\nSERVICE=sshd\n")
     rew.rename(d / "sess" / "5")
     tmpf = d / "sess" / ".#c77abc"
     tmpf.write_text("USER=walnut\nSERVICE=sshd\nREMOTE_HOST=192.0.2.45\nCLASS=user\n")

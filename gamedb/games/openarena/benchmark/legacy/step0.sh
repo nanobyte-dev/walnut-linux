@@ -1,7 +1,7 @@
 #!/bin/bash
 # step0.sh <what>: the SPU offload plan's step 0 (docs/SPU.md "Measured: step 0 and the harness"),
 # every run through ps3-bench.sh (desktop stopped, caches dropped, swap emptied). Copy this
-# directory to the PS3 (bench.dm_71 into ~/.openarena/baseoa/demos/) and run as tibi over SSH.
+# directory to the PS3 (bench.dm_71 into ~/.openarena/baseoa/demos/) and run as the desktop user over SSH.
 #   step0.sh smoke        glxinfo and one timedemo under the bare X: does the setup work?
 #   step0.sh tc1-first    the first DXT run ever on this RSX, VRAM swap off; check the textures
 #   step0.sh tex [N]      r_ext_compressed_textures 0/1 interleaved, N runs each (default 5)

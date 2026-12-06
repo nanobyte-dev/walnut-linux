@@ -1,0 +1,847 @@
+#!/usr/bin/env -S python3 -I
+"""rate: play a GameDB session on your Walnut PS3 and send it in, all from a PC.
+
+The game is played and recorded on the PS3 by walnut-rate (frame times, sound, memory and temperatures are
+measured there). This tool starts it over SSH, and afterwards brings the finished session to this PC, checks
+it and commits it on a branch of your fork, ready for a pull request. The help page,
+https://walnut.nanobyte.dev/gamedb/help/ (website/gamedb/content/help.md), walks through it.
+
+What you need on the PC: Python 3.11 or newer, git, ssh, and an SSH key that logs in to the PS3 as the user
+who is logged in on its desktop (docs/DEV-SETUP.md shows how to set up the key and record the PS3's host key in
+build/ps3_known_hosts). Nothing else: no passwordless sudo, no GitHub tools. On the PS3: walnut-rate
+(sudo apt install walnut-rate) and the game, installed.
+
+  tools/gamedb/rate start GAME [LAUNCHER] [--close]
+        checks the PS3 (walnut-rate check: what it finds is shown here), then starts the game on the PS3's
+        desktop (walnut-rate play --from-pc) and logs out. Play it on the TV and quit it from its own menu; the
+        form appears on the TV right after. --close asks the windows and programs the check names to close.
+  tools/gamedb/rate fetch [RUN] [--nick NAME] [--noreply ADDRESS]
+        once the game is over: asks for your consent, runs walnut-rate export on the PS3 (which scrubs the PS3's
+        user name, host name and addresses out of the files), copies the folder here, checks it
+        (tools/gamedb/submission_check.py), and commits it on a new branch, session-<game>-<id>. RUN is the run
+        on the PS3 (default: last, the newest). It never pushes: it prints the commands for that.
+
+Which PS3: --host USER@ADDRESS, or PS3_USER and PS3_IP in config.local.mk. USER must be the user logged in on
+the PS3's desktop. The key: --key FILE, or PS3_SSH_KEY in config.local.mk, or ~/.ssh/id_ps3 when it exists, or
+ssh's own default keys.
+
+The commit's author name and e-mail address are public on GitHub. With --noreply ADDRESS, your GitHub noreply
+address (ID+LOGIN@users.noreply.github.com, shown at https://github.com/settings/emails), the commit is made as
+LOGIN <ADDRESS>; otherwise rate shows the name and e-mail address that will be public (git's user.name and
+user.email) and asks first. Either way the commit is made with exactly that identity, whatever else git's
+settings or the environment say, and rate checks what git recorded before it makes the branch.
+
+Exit status: 0 done, 1 refused or stopped (the reason is printed), 2 a usage error.
+"""
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("rate: this needs Python 3.11 or newer (this is %d.%d)" % sys.version_info[:2])
+
+import argparse          # noqa: E402
+import functools         # noqa: E402
+import getpass           # noqa: E402
+import os                # noqa: E402
+import pwd               # noqa: E402
+import re                # noqa: E402
+import shlex             # noqa: E402
+import shutil            # noqa: E402
+import socket            # noqa: E402
+import stat              # noqa: E402
+import subprocess        # noqa: E402
+import tarfile           # noqa: E402
+import tempfile          # noqa: E402
+import threading         # noqa: E402
+import tomllib           # noqa: E402
+from pathlib import Path  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+for _d in (HERE, ROOT / "packages" / "walnut" / "apps" / "walnut-rate" / "files" / "lib"):
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))     # python3 -I leaves the script's directory out
+import evidence                # noqa: E402  the scrub (the same code walnut-rate runs on the PS3)
+import submission_check as sc  # noqa: E402  the folder's names and limits
+import walnut_rate as wr       # noqa: E402  the consent text, the nickname's and the run names' rules
+
+GIT_REPO = ROOT                         # the clone the session is committed in
+KNOWN_HOSTS = ROOT / "build" / "ps3_known_hosts"
+TMP = ROOT / "build" / "tmp"            # the fetched folder, until it is committed
+CHECKER = HERE / "submission_check.py"
+AUTHOR = HERE / "author"                # the form on the PC, when it wasn't filled in on the TV
+UNIT = "walnut-rate-play"               # the systemd user unit of a session started from the PC
+GUIDE = "docs/DEV-SETUP.md"
+START_TIMEOUT = 300                     # seconds: the check takes a few
+FETCH_TIMEOUT = 1200                    # seconds: the export makes the screenshots into JPEGs on the PS3
+UPSTREAM = sc.REPO
+USER_RE = re.compile(r"\A[a-z_][a-z0-9_-]{0,31}\Z")
+ADDR_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9.:%-]{0,252}\Z")     # a host name, IPv4 or IPv6: never an option
+NOREPLY_RE = re.compile(r"\A(?:(\d{1,12})\+)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))@users\.noreply\.github\.com\Z")
+GITHUB_RE = re.compile(r"github\.com[:/]+([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?\Z")
+# git variables a hook or another git command may have set: they would point git elsewhere
+GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE",
+            # an identity from the environment would win over the one shown to the tester
+            "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+            "GIT_COMMITTER_DATE", "EMAIL")
+
+# On the PS3: one script per command, fixed text, run as `sh -s -- ARG...` with every argument quoted on the PC
+# (shlex.quote). Nothing from the PC is ever pasted into the script itself.
+START_SCRIPT = r'''
+# rate start: $1 the game, $2 "--close" or "", $3 the launcher or ""
+set -u
+game=$1 close=$2 launcher=$3
+unit=%(unit)s
+case $close in ""|--close) ;; *) echo "!! bad arguments"; exit 2 ;; esac
+export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority"
+if ! command -v walnut-rate >/dev/null 2>&1; then
+	echo "!! walnut-rate is not installed on the PS3. Install it there: sudo apt install walnut-rate"; exit 3
+fi
+if ! pgrep -x -u "$(id -u)" openbox >/dev/null 2>&1; then
+	echo "!! $(id -un) has no desktop running on the PS3. Log in on the TV first; the SSH user must be the desktop's user."
+	exit 3
+fi
+if systemctl --user is-active -q "$unit" 2>/dev/null; then
+	echo "!! a session started from the PC is still open on the PS3: the game, its form or a message is on the TV."
+	exit 3
+fi
+walnut-rate check ${close:+"$close"} "$game" </dev/null || exit 1
+systemctl --user reset-failed "$unit" 2>/dev/null
+if [ -n "$launcher" ]; then set -- "$game" "$launcher"; else set -- "$game"; fi
+systemd-run --user --unit="$unit" --quiet --setenv=DISPLAY=:0 --setenv=XAUTHORITY="$HOME/.Xauthority" \
+	walnut-rate play --from-pc ${close:+"$close"} "$@" </dev/null || exit 4
+''' % {"unit": UNIT}
+
+FETCH_SCRIPT = r'''
+# rate fetch: $1 the run (last: the newest), $2 the nickname. The export's messages go to stderr, the folder to stdout
+set -u
+run=$1 nick=$2
+unit=%(unit)s
+if ! command -v walnut-rate >/dev/null 2>&1; then
+	echo "!! walnut-rate is not installed on the PS3" >&2; exit 3
+fi
+if systemctl --user is-active -q "$unit" 2>/dev/null; then
+	echo "!! the session isn't over on the PS3: the game, its form or the last message is still open on the TV." >&2
+	exit 3
+fi
+d=$(mktemp -d "${TMPDIR:-/var/tmp}/walnut-rate-fetch.XXXXXX") || exit 3
+trap 'rm -rf "$d"' EXIT
+walnut-rate export "$run" "$d" --nick "$nick" --publish yes --yes --from-pc </dev/null >&2 || exit 4
+cd "$d" && tar -cf - submissions
+''' % {"unit": UNIT}
+
+
+class Stop(Exception):
+    """a refusal or a stop: the message is printed, exit status 1"""
+
+
+# ---- the terminal --------------------------------------------------------------------------------------
+
+def interactive():
+    return sys.stdin.isatty()
+
+
+def ask(prompt, default=""):
+    """the answer typed, or default (Enter, end of input, or no terminal to ask on)"""
+    if not interactive():
+        print(prompt + "(no terminal to ask on: %s)" % (default or "no answer"))
+        return default
+    try:
+        a = input(prompt).strip()
+    except EOFError:
+        return default
+    return a or default
+
+
+def yes(prompt, default=False):
+    return ask(prompt, "y" if default else "n").lower() in ("y", "yes")
+
+
+def human(n):
+    return wr.human(n)
+
+
+# ---- the PS3 ---------------------------------------------------------------------------------------------
+
+def config_values():
+    """{PS3_USER, PS3_IP, PS3_SSH_KEY}: from config.local.mk through tools/config-get.sh when there is one (the
+    environment wins there too), else from the environment"""
+    names = ("PS3_USER", "PS3_IP", "PS3_SSH_KEY")
+    if not (ROOT / "config.local.mk").exists():
+        return {k: os.environ.get(k, "") for k in names}
+    try:
+        p = subprocess.run([str(ROOT / "tools" / "config-get.sh")] + list(names), capture_output=True, text=True,
+                           timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Stop("can't read config.local.mk (tools/config-get.sh: %s); give --host USER@ADDRESS instead" % e)
+    lines = p.stdout.splitlines()
+    if p.returncode or len(lines) != len(names):
+        raise Stop("can't read config.local.mk (tools/config-get.sh needs make); give --host USER@ADDRESS instead")
+    return dict(zip(names, (x.strip() for x in lines)))
+
+
+def console(host, key):
+    """(USER@ADDRESS, the key file or None, user, address) of the PS3, checked"""
+    cfg = {}
+    if not host:
+        cfg = config_values()
+    elif not key:
+        try:
+            cfg = config_values()       # only for PS3_SSH_KEY: --host doesn't need the file
+        except Stop:
+            pass
+    if host:
+        user, sep, addr = host.rpartition("@")
+        if not sep:
+            raise Stop("--host wants USER@ADDRESS, the PS3's desktop user and its address (walnut@192.168.1.50)")
+    else:
+        user, addr = cfg.get("PS3_USER", ""), cfg.get("PS3_IP", "")
+        if not user or not addr:
+            raise Stop("which PS3? Give --host USER@ADDRESS (USER: the user logged in on the PS3's desktop), or set "
+                       "PS3_USER and PS3_IP in config.local.mk")
+    if not USER_RE.match(user):
+        raise Stop("%r is not a user name (the PS3's desktop user: lower case letters, digits, - and _)" % user[:40])
+    if not ADDR_RE.match(addr):
+        raise Stop("%r is not a host name or an address" % addr[:80])
+    if key:
+        k = Path(key).expanduser()
+        if not k.is_file():
+            raise Stop("--key %s: no such file" % key)
+    else:
+        k = Path(cfg["PS3_SSH_KEY"]).expanduser() if cfg.get("PS3_SSH_KEY") else Path.home() / ".ssh" / "id_ps3"
+        k = k if k.is_file() else None     # else ssh's own keys (and its agent)
+    return "%s@%s" % (user, addr), k, user, addr
+
+
+@functools.lru_cache(maxsize=None)
+def ssh_takes(option, target):
+    """True when this PC's ssh knows the option (ssh -G only prints the settings; it logs in nowhere)"""
+    try:
+        return subprocess.run(["ssh", "-G", "-o", option, target], capture_output=True, timeout=15).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def ssh_command(target, key, remote):
+    """ssh to the PS3 with the project's options: the host key recorded in build/ps3_known_hosts and no other (no
+    system-wide known hosts, no KnownHostsCommand, never updated from what the PS3 offers), never a password prompt,
+    never a shared connection (a master connection left open would count as a login on the PS3 and spoil the
+    session), and nothing of this PC's handed to the PS3 whatever the SSH settings say: no agent, no X display, no
+    port forwards or tunnel, only the key given (when one is)"""
+    kh = str(KNOWN_HOSTS)
+    cmd = ["ssh", "-T", "-a", "-x", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ControlPath=none",
+           "-o", "ControlMaster=no", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes",
+           "-o", "PermitLocalCommand=no", "-o", "Tunnel=no", "-o", "StrictHostKeyChecking=yes",
+           "-o", "UpdateHostKeys=no", "-o", "GlobalKnownHostsFile=/dev/null",
+           "-o", "UserKnownHostsFile=" + ('"%s"' % kh if any(c.isspace() for c in kh) else kh)]
+    if ssh_takes("KnownHostsCommand=none", target):     # OpenSSH 8.5 and newer
+        cmd += ["-o", "KnownHostsCommand=none"]
+    if key:
+        cmd += ["-o", "IdentitiesOnly=yes", "-i", str(key)]
+    return cmd + [target, remote]
+
+
+def remote_command(args):
+    """the command line the PS3's shell runs: sh reading the script from stdin, each argument quoted"""
+    return "sh -s -- " + " ".join(shlex.quote(a) for a in args)
+
+
+def host_key_step(target):
+    """the one login by hand that records the PS3's host key in KNOWN_HOSTS: it, too, trusts no other known hosts
+    (one there would let ssh log in without asking, and nothing would be recorded) and forwards nothing"""
+    khc = "-o KnownHostsCommand=none " if ssh_takes("KnownHostsCommand=none", target) else ""
+    return ("log in once by hand, check that the fingerprint ssh shows is the PS3's, and answer yes:\n"
+            "      ssh -a -x -o ClearAllForwardings=yes -o GlobalKnownHostsFile=/dev/null %s-o UserKnownHostsFile=%s %s true"
+            % (khc, shlex.quote(str(KNOWN_HOSTS)), target))
+
+
+def ssh_failed(target, key):
+    return ("ssh couldn't log in to %s (ssh says why above). The usual causes, each set up once (%s):\n"
+            "  - SSH is off on the PS3: turn it on there with sudo systemctl enable --now ssh\n"
+            "  - this PC hasn't recorded the PS3's host key: %s\n"
+            "  - your key isn't on the PS3 yet: ssh-copy-id -i %s -o ForwardAgent=no -o ForwardX11=no"
+            " -o ClearAllForwardings=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=%s %s\n"
+            "  - the PS3 is off, or its address changed"
+            % (target, GUIDE, host_key_step(target), shlex.quote(str(key) + ".pub") if key else "~/.ssh/id_ps3.pub",
+               shlex.quote(str(KNOWN_HOSTS)), target))
+
+
+def preflight(target):
+    """before any login: the PS3 lease (tools/ps3: someone else's refuses) and the recorded host key"""
+    ps3 = ROOT / "tools" / "ps3"
+    if ps3.exists():
+        try:
+            p = subprocess.run([str(ps3), "check"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            p = None
+        if p is not None and p.returncode == 1:
+            raise Stop("someone else is using the PS3 (tools/ps3 status): %s" % (p.stdout + p.stderr).strip())
+    if not KNOWN_HOSTS.is_file():
+        raise Stop("this PC hasn't recorded the PS3's host key yet (%s is missing, %s): %s"
+                   % (KNOWN_HOSTS, GUIDE, host_key_step(target)))
+
+
+def master_open(target):
+    """what ssh says about a master connection to target this PC keeps open (ControlMaster/ControlPersist in the
+    tester's own SSH settings), or None. Only asks the local control socket: no login"""
+    try:
+        p = subprocess.run(["ssh", "-O", "check", "-o", "BatchMode=yes", target], capture_output=True, text=True,
+                           timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return ((p.stderr or p.stdout).strip() or "running") if p.returncode == 0 else None
+
+
+def relay(stream):
+    """the PS3's messages (and ssh's), line by line, shown here with every control character and escape sequence
+    written out as text: what the PS3 sends never moves the cursor, sets a title or the clipboard on this terminal"""
+    for raw in iter(lambda: stream.readline(8192), b""):
+        print(sc.shown(raw.decode("utf-8", "replace").rstrip("\r\n"), 8192), flush=True)
+
+
+def run_start(target, key, args):
+    """the start script on the PS3, its output shown here (relay): its exit status (255: ssh couldn't log in)"""
+    proc = subprocess.Popen(ssh_command(target, key, remote_command(args)), stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    late = []
+    timer = threading.Timer(START_TIMEOUT, lambda: (late.append(1), proc.kill()))
+    timer.start()
+    try:
+        try:
+            proc.stdin.write(START_SCRIPT.encode())
+            proc.stdin.close()
+        except BrokenPipeError:            # ssh ended before reading it: its exit status says why
+            pass
+        relay(proc.stdout)
+        rc = proc.wait()
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+    if late:
+        raise Stop("the PS3 didn't answer within %d s" % START_TIMEOUT)
+    return rc
+
+
+def cmd_start(o):
+    if not wr.ID_RE.match(o.game):
+        raise Stop("%r is not a game id (lower case letters, digits and -; the help page lists the games)" % o.game[:64])
+    if o.launcher is not None and (not o.launcher or len(o.launcher) > 100 or not o.launcher.isprintable()):
+        raise Stop("the launcher: a menu entry's name, on one line, at most 100 characters")
+    target, key, _, _ = console(o.host, o.key)
+    preflight(target)
+    print("rate: checking the PS3 (%s), a few seconds" % target)
+    m = master_open(target)
+    if m:
+        print("  - an SSH connection to the PS3 is open on this PC (%s, kept open by ControlMaster or ControlPersist "
+              "in your SSH settings): the PS3 counts it as a login, and a login spoils a session. Close it with:\n"
+              "      ssh -O exit %s" % (m, target))
+        print("not ready: 1 thing to fix")
+        return 1
+    rc = run_start(target, key, [o.game, "--close" if o.close else "", o.launcher or ""])
+    if rc == 0:
+        print("\nThe game is starting on the PS3's TV. Play it normally and quit it from its own menu when you are\n"
+              "done: ten minutes or more is good. Alt+F12 on the keyboard, or Select+Start on the gamepad, takes a\n"
+              "screenshot of anything odd. Leave the console and this PC's SSH alone meanwhile: any login spoils\n"
+              "the session. The form appears on the TV when the game is over; after that, a last message.\n"
+              "Then come back here and run:\n"
+              "  tools/gamedb/rate fetch")
+        return 0
+    if rc == 255:
+        raise Stop(ssh_failed(target, key))
+    if rc == 1:
+        raise Stop("the PS3 isn't ready (the check's findings are above). Fix them on the PS3, then run this again"
+                   "%s." % ("" if o.close else "; --close asks the windows and programs it names to close"))
+    if rc in (2, 3):
+        raise Stop("not started (above)")
+    raise Stop("the start on the PS3 failed (exit %d); the PS3's user journal says more: journalctl --user -u %s"
+               % (rc, UNIT))
+
+
+# ---- the fetched folder: untrusted data ------------------------------------------------------------------
+
+class Capped:
+    """a stream read through a byte limit: more than cap bytes stops the fetch"""
+
+    def __init__(self, f, cap):
+        self.f, self.left, self.cap = f, cap, cap
+
+    def read(self, n=-1):
+        n = self.left + 1 if n is None or n < 0 else min(n, self.left + 1)
+        data = self.f.read(n)
+        self.left -= len(data)
+        if self.left < 0:
+            raise Stop("the PS3 sent more than %s: refused" % human(self.cap))
+        return data
+
+
+def member_parts(name):
+    """the parts of a member's path, or Stop: relative, no empty, . or .. part, printable, not too deep"""
+    parts = name.split("/")
+    if (not name or name.startswith("/") or len(parts) > 24 or len(name) > 1024
+            or any(p in ("", ".", "..") or not p.isprintable() or "\\" in p or sc.git_name(p) for p in parts)):
+        raise Stop("the PS3 sent a file named %s: refused" % sc.shown(repr(name), 100))
+    return parts
+
+
+def make_dirs(dest, parts):
+    """dest/parts... as directories, made by us (a name that exists as anything but a directory is refused)"""
+    p = Path(dest)
+    for part in parts:
+        p = p / part
+        try:
+            os.mkdir(p, 0o755)
+        except FileExistsError:
+            if not stat.S_ISDIR(os.lstat(p).st_mode):
+                raise Stop("the PS3 sent %s twice, as a file and a folder: refused" % sc.shown(str(p.relative_to(dest))))
+    return p
+
+
+def receive(stream, dest, cap=None):
+    """the session folder from a tar stream into dest, a new empty directory: only plain files and folders, all
+    under one submissions/<game>/<id>/, never a link or anything else, never outside dest, never a name git reads as
+    its own (.gitattributes...); the count, each size and the total bounded by submission_check's limits. Files are
+    written 0644, created new (O_EXCL, O_NOFOLLOW); a folder is made only for a file in it (an empty one the PS3 sends
+    isn't). Returns the folder, dest/submissions/<game>/<id>; Stop on anything else"""
+    dest = Path(dest)
+    if any(dest.iterdir()):
+        raise Stop("%s is not empty" % dest)
+    cap = cap or sc.TOTAL_MAX + (sc.FILES_MAX + 64) * 2048 + (1 << 20)
+    top, nfiles, total, members = None, 0, 0, 0
+    try:
+        with tarfile.open(fileobj=Capped(stream, cap), mode="r|") as tf:
+            for m in tf:
+                members += 1
+                if members > 4 * sc.FILES_MAX:
+                    raise Stop("the PS3 sent more than %d files and folders: refused" % (4 * sc.FILES_MAX))
+                parts = member_parts(m.name)
+                if parts[0] != sc.TOP:
+                    raise Stop("the PS3 sent %s, outside %s/: refused" % (sc.shown(m.name), sc.TOP))
+                if len(parts) >= 3:
+                    key = (parts[1], parts[2])
+                    if not (sc.GAME_RE.match(key[0]) and sc.ID_RE.match(key[1])):
+                        raise Stop("the PS3 sent a folder named %s: refused" % sc.shown("/".join(parts[:3])))
+                    if top is None:
+                        top = key
+                    elif key != top:
+                        raise Stop("the PS3 sent more than one session (%s and %s): refused" %
+                                   ("/".join(top), "/".join(key)))
+                if m.isdir():
+                    continue               # its name checked; made only when a file goes into it
+                if not m.isreg() or m.issparse() or m.islnk() or m.issym():
+                    raise Stop("the PS3 sent %s, which is not a plain file (a link or a device): refused" %
+                               sc.shown(m.name))
+                if len(parts) < 4:
+                    raise Stop("the PS3 sent a file outside the session's folder: %s" % sc.shown(m.name))
+                nfiles += 1
+                total += m.size
+                if nfiles > sc.FILES_MAX:
+                    raise Stop("the PS3 sent more than %d files: refused" % sc.FILES_MAX)
+                if m.size > sc.FILE_MAX or total > sc.TOTAL_MAX:
+                    raise Stop("the PS3 sent too much (%s, a file %s; at most %s a file and %s in all): refused" %
+                               (sc.shown(m.name), human(m.size), human(sc.FILE_MAX), human(sc.TOTAL_MAX)))
+                make_dirs(dest, parts[:-1])
+                path = dest.joinpath(*parts)
+                try:
+                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+                except FileExistsError:
+                    raise Stop("the PS3 sent %s twice: refused" % sc.shown(m.name))
+                src, left = tf.extractfile(m), m.size
+                with os.fdopen(fd, "wb") as out:
+                    while left:
+                        chunk = src.read(min(left, 1 << 20))
+                        if not chunk:
+                            raise Stop("the PS3's folder ended early: %s" % sc.shown(m.name))
+                        out.write(chunk)
+                        left -= len(chunk)
+    except tarfile.TarError as e:
+        raise Stop("the PS3 sent no readable folder (%s)" % e)
+    if top is None or nfiles == 0:
+        raise Stop("the PS3 sent no session folder")
+    return dest / sc.TOP / top[0] / top[1]
+
+
+def fetch_folder(target, key, run, nick, dest):
+    """walnut-rate export on the PS3, its folder received into dest (receive()); its messages shown here"""
+    cmd = ssh_command(target, key, remote_command([run, nick]))
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    shown = threading.Thread(target=relay, args=(proc.stderr,), daemon=True)     # the export's messages, as they come
+    shown.start()
+    timer = threading.Timer(FETCH_TIMEOUT, proc.kill)
+    timer.start()
+    folder, err, rc = None, None, None
+    try:
+        try:
+            proc.stdin.write(FETCH_SCRIPT.encode())
+            proc.stdin.close()
+        except BrokenPipeError:            # ssh ended before reading it: its exit status says why
+            pass
+        try:
+            folder = receive(proc.stdout, dest)
+            Capped(proc.stdout, 1 << 20).read()      # tar's padding after the end of the archive
+        except Stop as e:
+            err = e
+        proc.stdout.close()
+        try:
+            rc = proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            pass
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shown.join(timeout=10)
+        proc.stderr.close()
+    if rc is None:
+        raise Stop("the PS3 didn't finish the fetch in time")
+    if rc == 255:
+        raise Stop(ssh_failed(target, key))
+    if rc == 3:
+        raise Stop("nothing fetched (the PS3 said why, above)")
+    if rc == 4:
+        raise Stop("the export on the PS3 refused the session (above); nothing fetched")
+    if err:
+        raise err
+    if rc != 0:
+        raise Stop("the fetch failed on the PS3 (exit %d)" % rc)
+    return folder
+
+
+def run_checker(folder):
+    """tools/gamedb/submission_check.py folder FOLDER, as the pull request's check runs it: (passes, its output)"""
+    p = subprocess.run([sys.executable, "-I", str(CHECKER), "folder", str(folder)], capture_output=True, text=True,
+                       timeout=600)
+    return p.returncode == 0, (p.stdout + p.stderr).strip()
+
+
+def folder_texts(folder):
+    """{rel: Path} of the folder's text files (all but the screenshots and submitter.toml, the tester's own words)"""
+    out = {}
+    for p in sorted(Path(folder).rglob("*")):
+        st = os.lstat(p)
+        rel = str(p.relative_to(folder))
+        if stat.S_ISREG(st.st_mode) and not rel.endswith(".jpg") and rel != sc.SUBMITTER:
+            out[rel] = p
+    return out
+
+
+def pc_identity(ps3_user, ps3_addr):
+    """(users, hosts) this PC knows to be private: its own user name, full name, host name and addresses, and the
+    PS3's user and address as this PC reaches it"""
+    pw = pwd.getpwuid(os.getuid())
+    users = {getpass.getuser(), pw.pw_name, pw.pw_gecos.split(",")[0].strip(), ps3_user}
+    hn = socket.gethostname()
+    hosts = {hn, hn.split(".")[0], ps3_addr} | wr.addresses()
+    return users, hosts
+
+
+def private_names(names, allowed):
+    """names worth scrubbing: three characters or more, not a word of the logs themselves"""
+    return tuple(sorted(n for n in names if n and len(n) >= 3 and n.lower() not in allowed))
+
+
+def pc_scrub(folder, ident):
+    """the scrub again, with this PC's names (they can reach the PS3's logs through the SSH login): the text files
+    rewritten where they name one. Returns the files changed; Stop when a file's name holds one"""
+    read = lambda n: (Path(folder) / n).read_bytes() if (Path(folder) / n).is_file() else b""
+    allowed = sc.GENERIC | sc.run_words(read("bench.txt"), read("versions"))
+    ident = (private_names(ident[0], allowed), private_names(ident[1], allowed))
+    changed = []
+    for rel, p in folder_texts(folder).items():
+        if evidence.leftovers(rel, ident):
+            raise Stop("%s: a file name holds this PC's or the PS3's name; nothing committed" % sc.shown(rel))
+        data = p.read_bytes()
+        if b"\0" in data:
+            continue
+        text = data.decode("utf-8", "surrogateescape")
+        new = evidence.scrub(text, ident)
+        left = evidence.leftovers(new, ident)
+        if left:
+            raise Stop("%s: %s left after the scrub; nothing committed" % (rel, left[0][0]))
+        if new != text:
+            p.write_bytes(new.encode("utf-8", "surrogateescape"))
+            changed.append(rel)
+    return changed
+
+
+def offer_form(folder):
+    """when the form wasn't filled in on the TV: tools/gamedb/author session FOLDER, on the PC. True to go on"""
+    if (Path(folder) / "session.toml").exists():
+        return True
+    print("\nThe form wasn't filled in on the TV, so the session has no answers yet (the sound, the music, the\n"
+          "controls: what only you can tell).")
+    if not AUTHOR.is_file():
+        print("rate: tools/gamedb/author, which asks the form here, isn't in this clone (git pull brings it).")
+        return yes("Send the session without the form? [y/N] ")
+    if not yes("Answer the form here now? [Y/n] ", default=True):
+        return yes("Send the session without the form? [y/N] ")
+    rc = subprocess.call([sys.executable, "-I", str(AUTHOR), "session", str(folder)])
+    if rc == 0:
+        return True
+    if rc == 1:
+        raise Stop("the form still has errors (above); nothing committed")
+    raise Stop("tools/gamedb/author refused its arguments (exit %d); nothing committed" % rc)
+
+
+# ---- the commit ------------------------------------------------------------------------------------------
+
+def git_env():
+    env = {k: v for k, v in os.environ.items() if k not in GIT_VARS}
+    env["GIT_LFS_SKIP_SMUDGE"] = "1"     # the temporary checkout needs no Git LFS objects
+    return env
+
+
+def commit_env(ident):
+    """git's environment for the commit: the identity shown to the tester set outright, as author and committer (git
+    takes GIT_AUTHOR_* and GIT_COMMITTER_* over its author.*, committer.* and user.* settings), the time in UTC"""
+    env = git_env()
+    env.update(GIT_AUTHOR_NAME=ident[0], GIT_AUTHOR_EMAIL=ident[1], GIT_COMMITTER_NAME=ident[0],
+               GIT_COMMITTER_EMAIL=ident[1], TZ="UTC")
+    return env
+
+
+def git(cwd, *args, check=True, input=None, env=None):
+    p = subprocess.run(["git", "-C", str(cwd)] + list(args), capture_output=True, text=True, env=env or git_env(),
+                       input=input, timeout=600)
+    if check and p.returncode:
+        raise Stop("git %s: %s" % (args[0], (p.stderr or p.stdout).strip()[-800:]))
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def git_identity(repo):
+    return git(repo, "config", "user.name", check=False) or "", git(repo, "config", "user.email", check=False) or ""
+
+
+def commit_identity(repo, noreply):
+    """(name, e-mail) of the commit, public on GitHub: the GitHub noreply address given (--noreply, or at the
+    question) with the login as the name, else git's own name and e-mail after showing them and the tester's yes"""
+    if noreply:
+        m = NOREPLY_RE.match(noreply)
+        if not m:
+            raise Stop("--noreply %s: not a GitHub noreply address (ID+LOGIN@users.noreply.github.com, shown at "
+                       "https://github.com/settings/emails)" % sc.shown(noreply, 80))
+        return m[2], noreply
+    name, email = git_identity(repo)
+    m = NOREPLY_RE.match(email)
+    if m:
+        name = name or m[2]
+        if yes("The commit's name and e-mail address will be public: %s <%s>. Use them? [y/N] "
+               % (sc.shown(name, 80), email)):
+            return name, email
+        raise Stop("nothing committed (run it again with --noreply %s: the name is then your GitHub login, %s)"
+                   % (email, m[2]))
+    print("\nThe commit's author name and e-mail address are public on GitHub and in the repository's history.\n"
+          "GitHub gives you an address that keeps your own e-mail private, ID+LOGIN@users.noreply.github.com:\n"
+          "it is shown at https://github.com/settings/emails.")
+    a = ask("Your GitHub noreply address (Enter: %s): " %
+            ("use your git identity, %s <%s>" % (name, email) if name and email else "none"))
+    if a:
+        m = NOREPLY_RE.match(a)
+        if not m:
+            raise Stop("%s is not a GitHub noreply address; nothing committed" % sc.shown(a, 80))
+        return m[2], a
+    if not (name and email):
+        raise Stop("no git identity (git config user.name and user.email) and no noreply address; nothing committed")
+    if yes("This name and e-mail address will be public: %s <%s>. Use them? [y/N] " % (name, email)):
+        return name, email
+    raise Stop("nothing committed (run it again with --noreply ID+LOGIN@users.noreply.github.com)")
+
+
+def base_ref(repo):
+    """what the branch starts from: upstream's or origin's main as last fetched, else main, else HEAD (a local
+    commit of the tester's never rides along when a remote's main is there)"""
+    for ref in ("refs/remotes/upstream/main", "refs/remotes/origin/main", "refs/heads/main"):
+        sha = git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False)
+        if sha:
+            return ref, sha
+    return "HEAD", git(repo, "rev-parse", "--verify", "HEAD^{commit}")
+
+
+def commit(repo, folder, ident, work, message):
+    """the folder committed as submissions/<game>/<id>/ on a new branch session-<game>-<id>, in a temporary
+    checkout (git worktree, removed after) so the tester's own checkout, index and branch stay as they are and
+    git's hooks run as for any commit. Returns (branch, commit, base ref)"""
+    game, sid = Path(folder).parent.name, Path(folder).name
+    rel = "%s/%s/%s" % (sc.TOP, game, sid)
+    branch = "session-%s-%s" % (game, sid)
+    if git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch, check=False):
+        raise Stop("the branch %s exists already: this session was committed before. Push that branch, or delete it "
+                   "(git branch -D %s) and fetch again" % (branch, branch))
+    ref, base = base_ref(repo)
+    wt = Path(work) / "checkout"
+    git(repo, "worktree", "add", "--quiet", "--detach", str(wt), base)
+    try:
+        dst = wt / rel
+        if dst.exists():
+            raise Stop("%s is in %s already" % (rel, ref))
+        shutil.copytree(folder, dst, symlinks=True)
+        git(wt, "add", "--", rel)
+        # never signed: a signature would name the tester's own key (and its e-mail) beside the noreply address
+        git(wt, "-c", "user.name=" + ident[0], "-c", "user.email=" + ident[1], "-c", "commit.gpgsign=false",
+            "commit", "--quiet", "--no-gpg-sign", "-m", message, "--", rel, env=commit_env(ident))
+        head = git(wt, "rev-parse", "--verify", "HEAD^{commit}")
+        changed = git(wt, "diff", "--name-only", "-z", base, head).split("\0")
+        if head == base or [c for c in changed if c and not c.startswith(rel + "/")]:
+            raise Stop("the commit holds more than %s/; no branch made" % rel)
+        got = git(wt, "log", "-1", "--format=%an%x00%ae%x00%cn%x00%ce", head).split("\0")
+        if got != [ident[0], ident[1], ident[0], ident[1]]:
+            raise Stop("git recorded the commit as %s <%s> (committer %s <%s>), not %s <%s> as shown; no branch made"
+                       % tuple(sc.shown(x, 80) for x in (got + ["?"] * 4)[:4] + list(ident)))
+        git(repo, "branch", branch, head)
+    finally:
+        if git(repo, "worktree", "remove", "--force", str(wt), check=False) is None:
+            shutil.rmtree(wt, ignore_errors=True)
+            git(repo, "worktree", "prune", check=False)
+    return branch, head, ref, got[:2]
+
+
+def fork_remote(repo):
+    """(remote, owner, name) of a remote that is someone's fork on GitHub (not the upstream's), or None"""
+    for r in (git(repo, "remote", check=False) or "").split():
+        url = git(repo, "remote", "get-url", r, check=False) or ""
+        m = GITHUB_RE.search(url)
+        if m and m[1].lower() != UPSTREAM.split("/")[0].lower():      # GitHub's names ignore case
+            return r, m[1], m[2]
+    return None
+
+
+def next_steps(repo, branch, login):
+    f = fork_remote(repo)
+    up = "https://github.com/" + UPSTREAM
+    out = ["Nothing has left this PC yet. To send it, push the branch to your fork on GitHub:"]
+    if f:
+        out += ["  git push %s %s" % (f[0], branch),
+                "git prints a link that opens the pull request; or open https://github.com/%s/%s and press "
+                "\"Compare & pull request\"." % (f[1], f[2])]
+    else:
+        out += ["This clone has no remote for your fork yet. On %s press Fork (then Create fork), then:" % up,
+                "  git remote add fork https://github.com/%s/walnut-linux.git" % (login or "YOUR-LOGIN"),
+                "  git push fork %s" % branch,
+                "git prints a link that opens the pull request."]
+    out += ["On the pull request, the check \"walnut: validate submission\" must pass. The check \"submission: import, "
+            "don't merge\" is red on purpose: the maintainer imports a session instead of merging it, and closes the "
+            "pull request with a comment."]
+    return "\n".join(out)
+
+
+def cmd_fetch(o):
+    nick = o.nick
+    if o.run != "last" and not wr.RUN_RE.match(o.run):
+        raise Stop("%s is not a run's name (walnut-rate status on the PS3 lists them; default: last)" % sc.shown(o.run, 80))
+    if nick is not None and wr.nickname_problem(nick):
+        raise Stop(wr.nickname_problem(nick))
+    target, key, ps3_user, ps3_addr = console(o.host, o.key)
+    if o.noreply and not NOREPLY_RE.match(o.noreply):
+        raise Stop("--noreply %s: not a GitHub noreply address (ID+LOGIN@users.noreply.github.com, shown at "
+                   "https://github.com/settings/emails)" % sc.shown(o.noreply, 80))
+    if not yes("Is the game over on the PS3, and its desktop back (the form on the TV saved or closed, and the\n"
+               "last message closed)? Any login while the game runs spoils the session. [y/N] "):
+        print("rate: not connecting. Finish the session on the TV first, then run this again.")
+        return 1
+    preflight(target)
+    print("\n" + wr.PUBLIC + "\n")
+    if nick is None:
+        nick = ask("A nickname to credit you with on the site (Enter: none, the site says \"a tester\"): ")
+        if wr.nickname_problem(nick):
+            raise Stop(wr.nickname_problem(nick))
+    if not yes("Do you agree to publishing the session this way? [y/N] "):
+        print("rate: a session is only sent with your yes; nothing fetched")
+        return 1
+    TMP.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="rate-", dir=TMP))
+    keep = True
+    try:
+        os.mkdir(work / "fetched", 0o700)
+        print("rate: the export on the PS3 (%s); its list of files follows" % target)
+        folder = fetch_folder(target, key, o.run, nick, work / "fetched")
+        ok, out = run_checker(folder)
+        print(out)
+        if not ok:
+            raise Stop("the submission check refuses the fetched folder (above); nothing committed")
+        changed = pc_scrub(folder, pc_identity(ps3_user, ps3_addr))
+        if changed:
+            print("rate: also scrubbed here, of this PC's names: %s" % ", ".join(changed))
+        if not offer_form(folder):
+            print("rate: nothing committed")
+            return 1
+        changed = pc_scrub(folder, pc_identity(ps3_user, ps3_addr))     # notes typed on this PC, in the form here
+        if changed:
+            print("rate: scrubbed of this PC's names after the form: %s" % ", ".join(changed))
+        ok, out = run_checker(folder)
+        if not ok:
+            print(out)
+            raise Stop("the submission check refuses the folder (above); nothing committed")
+        sub = tomllib.loads((folder / sc.SUBMITTER).read_text())
+        bench = sc.kv((folder / "bench.txt").read_bytes())
+        files = [p for p in folder.rglob("*") if p.is_file()]
+        total = sum(p.stat().st_size for p in files)
+        game, sid = folder.parent.name, folder.name
+        print("\nThe session: %s, run %s, %s of play, credited to %s.\nThe folder %s/%s/%s/: %d files, %s%s." %
+              (game, sub.get("run", "?"), wr.minutes(bench.get("play_seconds")),
+               sc.shown(sub.get("nickname") or "a tester (no nickname)", 60), sc.TOP, game, sid, len(files),
+               human(total), "" if (folder / "session.toml").exists() else ", without the form"))
+        ident = commit_identity(GIT_REPO, o.noreply)
+        subject = "Session %s of %s" % (sid, game)
+        message = ("%s\n\nA played session of %s (walnut-rate %s), fetched from the PS3\n"
+                   "with tools/gamedb/rate. It adds only %s/%s/%s/.\n"
+                   "The tester agrees to its publication under CC BY 4.0\n"
+                   "(submitter.toml: publish = true).\n"
+                   % (subject if len(subject) <= 72 else "Session " + sid, game, sub.get("walnut_rate", "?"),
+                      sc.TOP, game, sid))
+        branch, head, ref, who = commit(GIT_REPO, folder, ident, work, message)
+        keep = False
+        print("\nCommitted on the new branch %s (from %s), as %s <%s> (what git recorded): only %s/%s/%s/." %
+              (branch, ref, sc.shown(who[0], 80), sc.shown(who[1], 80), sc.TOP, game, sid))
+        m = NOREPLY_RE.match(ident[1])
+        print(next_steps(GIT_REPO, branch, m[2] if m else None))
+        return 0
+    finally:
+        if keep:
+            print("rate: the fetched files are kept in %s (delete it when you are done)" % work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def parser():
+    doc = __doc__.split("\n\n")
+    p = argparse.ArgumentParser(prog="tools/gamedb/rate", description="\n\n".join(doc[:3]),
+                                epilog="\n\n".join(doc[3:]), formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", metavar="start|fetch")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--host", metavar="USER@ADDRESS", help="the PS3: its desktop user and its address")
+    common.add_argument("--key", metavar="FILE", help="the SSH key that logs in to the PS3")
+    s = sub.add_parser("start", parents=[common], help="check the PS3, then start the game on its desktop",
+                       description="Check the PS3, then start GAME on its desktop and log out.")
+    s.add_argument("game", metavar="GAME", help="the game's id, as on the help page (supertuxkart)")
+    s.add_argument("launcher", metavar="LAUNCHER", nargs="?", help="a menu entry of the game other than its default")
+    s.add_argument("--close", action="store_true", help="ask the windows and programs the check names to close")
+    f = sub.add_parser("fetch", parents=[common], help="bring the finished session here and commit it",
+                       description="Bring the finished session to this PC, check it and commit it on a new branch.")
+    f.add_argument("run", metavar="RUN", nargs="?", default="last", help="the run on the PS3 (default: last)")
+    f.add_argument("--nick", metavar="NAME", help="the nickname the site credits (default: asked)")
+    f.add_argument("--noreply", metavar="ADDRESS", help="your GitHub noreply address, the commit's public e-mail")
+    return p
+
+
+def main(argv):
+    sys.stdout.reconfigure(line_buffering=True)      # our lines and ssh's output in the order they happen
+    p = parser()
+    o = p.parse_args(argv)
+    if not o.cmd:
+        p.print_help()
+        return 2
+    try:
+        return {"start": cmd_start, "fetch": cmd_fetch}[o.cmd](o)
+    except Stop as e:
+        print("rate: %s" % e)
+        return 1
+    except KeyboardInterrupt:
+        print("\nrate: stopped")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

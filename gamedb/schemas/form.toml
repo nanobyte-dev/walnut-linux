@@ -70,8 +70,8 @@ meaning = "when the form was saved (UTC)"
 [keys.form]
 type = "str"
 required = true
-enum = ["tk", "terminal", "chat"]
-meaning = "how it was filled in: the Tk window, the terminal prompt, or answers given in a chat"
+enum = ["tk", "terminal", "chat", "pc"]
+meaning = "how it was filled in: the Tk window, the terminal prompt on the PS3, answers given in a chat, or the PC (tools/gamedb/author session, for a fetched session without a session.toml)"
 
 [keys.game]
 type = "str"

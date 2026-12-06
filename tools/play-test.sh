@@ -1,5 +1,12 @@
 #!/bin/bash
 # play-test.sh: a played test, both sides from one command (docs/games/SUITE.md "Played sessions").
+# Quick start (the maintainer's own sessions; the lease is taken first, tools/ps3 lock):
+#   tools/play-test.sh check              is the PS3 ready?
+#   tools/play-test.sh start GAME         the session on the PS3, the same game on this PC beside it
+#   tools/play-test.sh collect GAME       once the player says done: the runs pulled and listed
+# A tester without this setup uses tools/gamedb/rate start GAME and rate fetch instead (walnut-rate on the PS3,
+# with its check, the watch and the form; tools/gamedb/rate's start code is built on the start below).
+#
 #   play-test.sh check                    the PS3 is up and idle; the harness pushed and the logger in place
 #   play-test.sh start GAME [LAUNCHER]    the recorded session on the PS3 (bench/harness/session.sh, which
 #                                         counts the load from here) and the same game and launcher on this

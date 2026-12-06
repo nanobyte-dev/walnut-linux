@@ -1,5 +1,5 @@
 #!/bin/bash
-# desktop-cases.sh mpv|xloop LABEL: the A/B's two desktop cases on the PS3 (run as tibi), each through
+# desktop-cases.sh mpv|xloop LABEL: the A/B's two desktop cases on the PS3 (run as the desktop user), each through
 # `ps3-bench.sh x` (desktop stopped, swaps emptied, samples, the interference detector, a bare X on
 # vt1 as the only client), so they are measured like the games and bench-cam.sh sees them.
 #   mpv     playback of CLIP (default the 480p Big Buck Bunny of the browser tests, about 60 s) looped

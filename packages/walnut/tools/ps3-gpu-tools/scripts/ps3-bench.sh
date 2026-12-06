@@ -1,5 +1,5 @@
 #!/bin/bash
-# ps3-bench.sh: measurements from a quiet PS3 (run as tibi over SSH; uses sudo).
+# ps3-bench.sh: measurements from a quiet PS3 (run as the desktop user over SSH; uses sudo).
 #   ps3-bench.sh quiet                     stop the desktop, drop caches, empty the swaps
 #   ps3-bench.sh run LABEL -- cmd...       quiet, then cmd with memory/VRAM samples every 0.5 s
 #   ps3-bench.sh x LABEL -- cmd...         the same, cmd as the only client of a bare X on vt1
@@ -10,6 +10,8 @@
 #                                          is the point), no time limit (BENCH_TIMEOUT=0); the thermal
 #                                          watchdog and the temperature limit stay
 #   ps3-bench.sh desktop                   end of the session: desktop back, game config restored
+#   ps3-bench.sh screen LINE...            the bench console (BENCH_VT) with these lines, switched to
+#                                          (bench/harness/batch.sh's end screen)
 # BENCH_ROOT_HELPER=PATH (walnut-rate's walnut-rate-helper; session mode only): no sudo of its own. The
 # sampler runs as the player and the three things a session reads as root come through `sudo -n PATH`:
 # the kernel log (dmesg-follow), the RSX memory census for the samples (mm-follow, one census for each
@@ -695,6 +697,7 @@ session)
 	BENCH_TIMEOUT=${BENCH_TIMEOUT:-0}	# timeout 0: no limit, the player ends it
 	run_job "$label" "$@"
 	;;
+screen) shift; bench_screen "$@" ;;
 desktop)
 	vswap_on
 	resume_timers

@@ -7,6 +7,9 @@
 # build/bench-cam/<run dir>-<s>s.jpg. It exits once no run.sh has been running for 90 s.
 # One connection matters: a new ssh every few seconds cost the PS3's PPE enough to slow the runs it
 # watched (2026-10-17: load average 5 at idle, every game slower).
+# The maintainer's own tool, for the camera and microphone beside their TV: nothing here is needed to test or
+# measure Walnut. What a game showed is checked from the harness's xwd screenshots (shots/ in each run
+# directory, PNGs after make bench-pull); a person at the TV judges the sound.
 set -u
 cd "$(dirname "$0")/.."
 if [ $# -gt 0 ]; then offsets=("$@"); else offsets=(30 60); fi

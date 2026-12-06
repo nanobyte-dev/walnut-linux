@@ -75,7 +75,7 @@ expect 0 "install --yes (mkfs, extract, fix up)" $SI install --from $FROM --tar 
 expect 0 "install --reuse --yes (the old root moved aside)" $SI install --from $FROM --tar $TAR --reuse --yes
 mount -o ro /dev/mapper/ps3ssd /tmp/m
 ls -d /tmp/m/.old-* >/dev/null 2>&1 && [ -e /tmp/m/sbin/init ] && ok "  .old-* and the new root" || bad "reuse layout"
-[ -e /tmp/m/home/tibi/.config/e2e ] && ok "  /home/tibi copied" || bad "home"
+[ -e /tmp/m/home/player/.config/e2e ] && ok "  /home copied (a user's home in it)" || bad "home"
 umount /tmp/m
 
 expect 0 "boot (initramfs and the entry on the USB root, ps3-update-kboot)" $SI boot --from $FROM

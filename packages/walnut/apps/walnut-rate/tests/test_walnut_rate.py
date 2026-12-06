@@ -24,9 +24,16 @@ python3 -I packages/walnut/apps/walnut-rate/tests/test_walnut_rate.py (tools/run
   folder submissions/<game>/<id>/ with plain files only, none of them, no LAN or MAC address, no home path left,
   submitter.toml without a contact (a pull request is public), the same id on a second export, the check passing;
   a nickname holding the user name and a no to publishing refused; then the folder -> import-run.py gives the same
-  result.toml as the run itself, and the same folder marked interfered=1 is refused by import-run.py.
-- The CLI: list over the repository's tests, submit without a session and with a bad --repo refused, the
-  session's environment without the player's BENCH_/SESSION_ switches.
+  result.toml as the run itself, and the same folder marked interfered=1 is refused by import-run.py. On a run made
+  up from scratch (no LFS objects needed): export's numbered steps for a web browser's upload (GitHub's 100 files,
+  the red "import, don't merge" check), none of them with --from-pc; fresh-home/'s saved logins and passwords
+  blanked (SuperTuxKart, BZFlag, Luanti, Quake engines), a console's history and a world's auth.txt left out.
+- The CLI: list over the repository's tests, usage errors (submit is gone, --repo too), the session's environment
+  without the player's BENCH_/SESSION_ switches, check GAME's refusals (not a game id, no played test, not
+  installed), the SSH master note beside an SSH login block.
+- play --from-pc (a session started by tools/gamedb/rate on a PC): it waits for the SSH logins to end (a fake
+  /proc), a refused check or game goes to a window on the TV (the message names rate start), the form is the
+  Tk window (no --terminal), the summary's next step is rate fetch; from a terminal the form stays --terminal.
 - The submission check (tools/gamedb/submission_check.py): a good folder; refused: a second folder, a second game,
   files elsewhere, a change to an existing file, links, submodules and executables in the pull request; a game
   without a played test, bad ids, a .jpg that isn't a JPEG, unknown names, NUL in a text file, oversize files and
@@ -34,17 +41,20 @@ python3 -I packages/walnut/apps/walnut-rate/tests/test_walnut_rate.py (tools/run
   submitter.toml without consent, with a contact, of another game, or missing, a bench.txt that isn't a session;
   on disk: a link and an executable file. Submitted shot paths: a shot= or shot_mark= picture outside shots/, not
   one of the folder's JPEGs or of another suffix, a variant or game= line that is a path, a hud/ name with an
-  extension; non-ASCII digits in an id, .git under fresh-home/, control characters printed escaped (C1 refused in
-  submitter.toml), the file and screenshot counts refused from the change list alone, the size limit refusing
+  extension; non-ASCII digits in an id, every .git* name under fresh-home/, a login or password the export blanks,
+  a file it leaves out, a submitter.toml nested 2000 deep (a plain refusal), control characters printed escaped (C1
+  refused in submitter.toml), the file and screenshot counts refused from the change list alone, the size limit refusing
   before every blob is fetched (a local repository), the nickname as code in the public comment.
-- The pull request round trip: walnut-rate submit without gh and with gh logged out (the steps by hand, nothing
-  sent), then through a stubbed gh (the fork, one tree of only the folder on the base's tree, the pull request
-  from the fork's branch, not editable by us); that commit as refs/pull/1/merge of a local repository standing in
-  for GitHub; tools/gamedb/submissions.py list, show (the checker on the fetched merge commit, the run written
-  out), accept (refused without REVIEW.md, then imported: result.toml as our own import's plus source and tester,
-  reimport.py's derivation the same, committed alone with the pull request's number, the pull request commented
-  on and closed, never merged; a second accept imports nothing), a pull request touching another file refused by
-  show and by the workflow's command, reject (asked first, then commented and closed).
+- The pull request round trip: the exported folder committed alone as a pull request's commit, as
+  refs/pull/1/merge of a local repository standing in for GitHub; tools/gamedb/submissions.py (gh stubbed) list,
+  show (the checker on the fetched merge commit, the run written out), accept (refused without REVIEW.md, then
+  imported: result.toml as our own import's plus source and tester, reimport.py's derivation the same, committed
+  alone with the pull request's number, the pull request commented on and closed, never merged; a second accept
+  imports nothing), a pull request touching another file refused by show and by the workflow's command, reject
+  (asked first, then commented and closed). tools/gamedb/test_rate.py covers the PC side, rate start and fetch.
+- accept and the game's index.md (fetch, import and GitHub stubbed): refused while index.md has uncommitted changes;
+  committed only when the import published the page; an import whose commit failed is never commented on and closed
+  as accepted; publish_draft puts index.md back whatever stops its check (an exception, ^C).
 """
 import importlib.machinery
 import importlib.util
@@ -328,8 +338,8 @@ EXTRA = {
     "big": "  953   451 300000  0.5 Sl   blender         /usr/bin/blender\n",
     "small": "  954   451   3000  0.1 S    xclock          xclock\n",
     "game": "  960   900 120000 95.0 Rl   supertuxkart    /usr/games/supertuxkart\n",
-    "ssh": "  970   320  6000  0.0 Ss   sshd-session    sshd-session: tibi [priv]\n"
-           "  971   970  4000  0.0 S    sshd-session    sshd-session: tibi@pts/1\n"
+    "ssh": "  970   320  6000  0.0 Ss   sshd-session    sshd-session: player [priv]\n"
+           "  971   970  4000  0.0 S    sshd-session    sshd-session: player@pts/1\n"
            "  972   971  4000  0.0 Ss   bash            -bash\n",
 }
 CGROUP = {470: "/user.slice/user-1000.slice/user@1000.service/ps3-desktop.slice/ps3-game-detect.service"}
@@ -673,19 +683,15 @@ class Export(unittest.TestCase):
         (run / "pgid").write_text("123\n")   # never in a bundle
         return g, sd, run
 
-    def export(self, run, dest, nick="tester", publish="yes"):
+    def export(self, run, dest, nick="tester", publish="yes", flags=(), output=False):
+        """walnut-rate export with this class's console identity: its exit status (and its output, with output)"""
         old = wr.console_identity
         wr.console_identity = lambda run=None: (self.IDENT[0], self.IDENT[1], self.HOME, [])
         try:
-            with open(os.devnull, "w") as null:
-                so = sys.stdout
-                sys.stdout = null
-                try:
-                    return wr.cmd_export([str(run), str(dest), "--nick", nick, "--publish", publish, "--yes"])
-                finally:
-                    sys.stdout = so
+            rc, out = quiet(wr.cmd_export, [str(run), str(dest), "--nick", nick, "--publish", publish, "--yes"] + list(flags))
         finally:
             wr.console_identity = old
+        return (rc, out) if output else rc
 
     def folder(self, dest):
         """the one submission folder export wrote under dest: (path, game, id)"""
@@ -739,6 +745,79 @@ class Export(unittest.TestCase):
             self.assertEqual(self.export(run, d / "usb3", nick="tester42"), 1)
             self.assertEqual(self.export(run, d / "usb3", publish="no"), 2)
             self.assertEqual(list((d / "usb3").iterdir()), [])
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_browser_steps(self):
+        """export prints the numbered steps for a web browser's upload; --from-pc (tools/gamedb/rate fetch) doesn't"""
+        d = tmpdir()
+        try:
+            run = synthetic_run(d)
+            (d / "usb").mkdir()
+            rc, out = self.export(run, d / "usb", output=True)
+            self.assertEqual(rc, 0, out)
+            folder, game, sid = self.folder(d / "usb")
+            n = len(sc.folder_files(folder))
+            for s in ("  1. ", "  4. ", "Upload files", "https://github.com/nanobyte-dev/walnut-linux", "up to 100",
+                      "this session has %d" % n, "submissions/%s/%s/" % (game, sid), "import, don't",
+                      "is red on purpose", "walnut: validate submission"):
+                self.assertIn(s, out)
+            self.assertNotIn("gh ", out)
+            self.assertIsNone(re.search(r"\bsubmit\b", out))
+            self.assertIn("more than GitHub takes", wr.browser_steps("submissions/x/y", 101))
+            self.assertNotIn("more than GitHub takes", wr.browser_steps("submissions/x/y", 100))
+            (d / "pc").mkdir()
+            rc, out = self.export(run, d / "pc", flags=["--from-pc"], output=True)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("Upload files", out)
+            self.assertEqual(self.folder(d / "pc")[2], sid)            # the same id as the stick's
+            self.assertIn("for a PC", (run / wr.LOG).read_text())
+            import io
+            buf = io.StringIO()
+            wr.summary(run, buf)
+            self.assertIn("tools/gamedb/rate fetch", buf.getvalue())    # the summary's next step: the PC path first
+            self.assertIn("walnut-rate export %s" % run.name, buf.getvalue())
+            self.assertIsNone(re.search(r"\bsubmit\b", buf.getvalue()))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_fresh_home_logins(self):
+        """the game's settings in fresh-home/: an online account's saved login, its name, passwords and the name a game
+        logs in with are blanked; a console's history and a world's logins are left out"""
+        d = tmpdir()
+        try:
+            run = synthetic_run(d)
+            fh = run / "fresh-home"
+            write(fh / ".config/supertuxkart/config-0.10/players.xml",
+                  '<player name="player" saved-session="true"\n  saved-user="77" saved-token="tok123secret"\n'
+                  '  last-online-name="OnlineAcct" remember-password="true" />\n')
+            write(fh / ".config/supertuxkart/config-0.10/server_config.xml",
+                  '<private-server-password value="srvsecret" />\n<server-name value="STK Server" />\n')
+            write(fh / ".bzf/2.4/config.cfg", 'set callsign CallAcct\nset password bzsecret\n#set team rogue\n')
+            write(fh / ".quakespasm/history.txt", "rcon_password qsecret\n")
+            write(fh / ".quakespasm/id1/config.cfg", '_cl_name "QuakeAcct"\nhost_maxfps "72"\n')
+            write(fh / ".minetest/minetest.conf", "name = LuantiAcct\nviewing_range = 120\n")
+            write(fh / ".minetest/worlds/world1/auth.txt", "LuantiAcct:hashsecret:interact\n")
+            write(fh / ".minetest/worlds/world1/world.mt", "world_name = world1\n")
+            (d / "usb").mkdir()
+            rc, out = self.export(run, d / "usb", output=True)
+            self.assertEqual(rc, 0, out)
+            folder = self.folder(d / "usb")[0]
+            files = {k: v.decode("utf-8", "replace") for k, v in sc.folder_files(folder).items()}
+            for secret in ("tok123secret", "OnlineAcct", "srvsecret", "CallAcct", "bzsecret", "qsecret", "QuakeAcct",
+                           "LuantiAcct", "hashsecret"):
+                self.assertFalse([k for k, v in files.items() if secret in v], secret)
+            fresh = sorted(k for k in files if k.startswith("fresh-home/"))
+            self.assertNotIn("fresh-home/.quakespasm/history.txt", fresh)
+            self.assertNotIn("fresh-home/.minetest/worlds/world1/auth.txt", fresh)
+            self.assertIn("fresh-home/.minetest/worlds/world1/world.mt", fresh)        # the rest of the world is kept
+            px = files["fresh-home/.config/supertuxkart/config-0.10/players.xml"]
+            for kv in ('saved-token=""', 'last-online-name=""', 'saved-user="0"', 'name="player"'):
+                self.assertIn(kv, px)
+            self.assertIn('set password ""', files["fresh-home/.bzf/2.4/config.cfg"])
+            self.assertIn("#set team rogue", files["fresh-home/.bzf/2.4/config.cfg"])  # the other settings kept
+            self.assertIn("viewing_range = 120", files["fresh-home/.minetest/minetest.conf"])
+            self.assertIn('host_maxfps "72"', files["fresh-home/.quakespasm/id1/config.cfg"])
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -816,6 +895,22 @@ class Export(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def synthetic_run(d, game="chromium-bsu", lines=()):
+    """a played session's run directory made up from scratch (no LFS objects, no Pillow needed: the screenshots are
+    JPEGs already), with `lines` added to game.log"""
+    run = Path(d) / "out" / ("ps3-bench-20261030T120000Z-session-%s-base" % game)
+    write(run / "bench.txt", "kind=session\ngame=%s\nvariant=base\nplay_seconds=612\nended=quit\n"
+          "shot=60s:shots/ps3-60s.xwd:1200\nshot_mark=95.5s:shots/ps3-mark-95s.xwd:900\n" % game)
+    write(run / "versions", "%s 0.9.16.1-3+ps3.4\nmesa 26.2.4-1+ps3.900\n" % game)
+    write(run / "game.log", "starting\n" + "".join(x + "\n" for x in lines))
+    write(run / "out.log", "ok\n")
+    write(run / "session.toml", 'sound = "yes"\nmusic = "none"\nform = "tk"\n')
+    for s in ("ps3-60s", "ps3-mark-95s"):
+        (run / "shots").mkdir(exist_ok=True)
+        (run / "shots" / (s + ".jpg")).write_bytes(JPEG)
+    return run
+
+
 def quiet(f, *a, **kw):
     """f(*a) with its output kept and no terminal to ask on: (its result or the SystemExit, the output)"""
     import contextlib
@@ -863,22 +958,46 @@ class Cli(unittest.TestCase):
         self.assertNotIn("loom", ids)        # a played test without a recipe: no session can run it
         self.assertTrue(all((REPO / "gamedb/games" / g / "rating/test.toml").is_file() for g in ids))
 
-    def test_submit_and_usage(self):
-        old = wr.OUT
-        wr.OUT = Path("/nonexistent/walnut-rate-test")
+    def test_usage(self):
+        for argv in (["submit"], ["submit", "a"], ["export", "x", "y", "--repo", "a/b"], [], ["play"], ["play", "../x"],
+                     ["play", "x", "--bogus"], ["export", "x"], ["check", "a", "b"], ["check", "--bogus"]):
+            self.assertEqual(quiet(wr.main, argv)[0], 2, argv)
+        self.assertIsNone(re.search(r"\bsubmit\b", wr.__doc__))
+        self.assertIsNone(re.search(r"\bsubmit\b", (PKG / "debian" / "control").read_text()))
+        self.assertNotIn("gh", re.findall(r"\b\w+\b", (PKG / "debian" / "control").read_text()))
+        self.assertIn("python3-tk", (PKG / "debian" / "control").read_text())    # the form's window from a PC
+
+    def test_consent(self):
+        """the consent text (asked on the PS3 by export, on the PC by tools/gamedb/rate fetch): what is public, the
+        licence, what removal does and doesn't do"""
+        for s in ("public", "pull request", "e-mail", "GitHub", "CC BY 4.0", "a tester", "remove", "current files",
+                  "history", "the game's own settings"):
+            self.assertIn(s, wr.PUBLIC)
+        for nick, bad in (("", False), ("a'b\"c $(x)", False), ("x" * 40, False), ("x" * 41, True), ("a\nb", True),
+                          ("a\x85b", True), ("a\x7fb", True)):
+            self.assertEqual(bool(wr.nickname_problem(nick)), bad, nick)
+
+    def test_check_game(self):
+        rows = [("chromium-bsu", "Chromium B.S.U.", True, "-", 0), ("xmoto", "X-Moto", False, "-", 0),
+                ("doom", "Doom", None, "-", 0)]
+        self.assertEqual(wr.game_problems("chromium-bsu", rows), [])
+        self.assertEqual(wr.game_problems("doom", rows), [])                    # dpkg couldn't say: let it try
+        self.assertIn("not installed", wr.game_problems("xmoto", rows)[0])
+        self.assertIn("no played test", wr.game_problems("loom", rows)[0])
+        self.assertIn("not a game id", wr.game_problems("../x", rows)[0])
+        # run_check: the game's problem is a block beside the check's own findings; an SSH login gets the master note
+        old = cleancheck.check, wr.games_list
+        cleancheck.check = lambda *a, **kw: [cleancheck.Finding(
+            "block", "an SSH login is open (sshd-session, pid 77): log out of it (a login is interference)")]
+        wr.games_list = lambda *a, **kw: rows
         try:
-            self.assertEqual(quiet(wr.main, ["submit"])[0], 2)                      # no session on this machine
-            self.assertEqual(quiet(wr.main, ["submit", "--repo", "not a repo"])[0], 2)
+            ready, text = wr.run_check(out=open(os.devnull, "w"), game="xmoto")
         finally:
-            wr.OUT = old
-        self.assertEqual(wr.target_repo({}), "nanobyte-dev/walnut-linux")
-        self.assertEqual(wr.target_repo({"--repo": "someone/walnut-test"}), "someone/walnut-test")
-        self.assertEqual(wr.main(["submit", "a", "b"]), 2)
-        self.assertEqual(wr.main(["export", "x", "y", "--repo", "a/b"]), 2)
-        self.assertEqual(wr.main([]), 2)
-        self.assertEqual(wr.main(["play"]), 2)
-        self.assertEqual(wr.main(["play", "../x"]), 2)
-        self.assertEqual(wr.main(["export", "x"]), 2)
+            cleancheck.check, wr.games_list = old
+        self.assertFalse(ready)
+        self.assertIn("xmoto is not installed", text)
+        self.assertIn("ssh -O exit", text)
+        self.assertIn("not ready: 2 things", text)
 
     def test_session_env(self):
         old = dict(os.environ)
@@ -900,6 +1019,91 @@ class Cli(unittest.TestCase):
         self.assertTrue(wr.RUN_RE.match("ps3-bench-20261029T203517Z-session-chromium-bsu-base"))
         self.assertFalse(wr.RUN_RE.match("ps3-bench-20261029T203517Z-xmoto-base"))
         self.assertEqual(wr.RUN_RE.pattern.strip("^$"), sc.RUN_RE.pattern.strip("\\AZ"))
+
+
+class FromPc(unittest.TestCase):
+    """walnut-rate play --from-pc, as tools/gamedb/rate start runs it on the PS3 (systemd-run, no terminal)"""
+
+    def setUp(self):
+        self.d = tmpdir()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.notices, self.calls, self.waited = [], [], []
+        self.rows = [("chromium-bsu", "Chromium B.S.U.", True, "-", 0)]
+        self.ready = (True, "ready\n")
+        saved = {k: getattr(wr, k) for k in ("tv_notice", "games_list", "ssh_logins_gone", "run_check", "subprocess")}
+        self.addCleanup(lambda: [setattr(wr, k, v) for k, v in saved.items()])
+        wr.tv_notice = lambda text, seconds=0: self.notices.append(text) or True
+        wr.games_list = lambda *a, **kw: self.rows
+        wr.ssh_logins_gone = lambda wait=wr.FROM_PC_WAIT: self.waited.append(wait) or True
+        wr.run_check = lambda close=False, out=None, game=None: self.ready
+        run = synthetic_run(self.d)
+        (run / "session.toml").unlink()
+
+        def call(cmd, env=None, stdin=None):      # session.sh makes the run; session-form.py is only recorded
+            self.calls.append((cmd, stdin))
+            if cmd[0].endswith("session.sh"):
+                Path(env["SESSION_RUN_FILE"]).write_text(str(run) + "\n")
+            return 0
+        wr.subprocess = type("S", (), {"call": staticmethod(call), "DEVNULL": subprocess.DEVNULL})
+        self.run_dir = run
+
+    def test_refusals_on_the_tv(self):
+        self.ready = (False, "  - an SSH login is open (sshd-session, pid 77): log out of it\nnot ready: 1 thing to fix\n")
+        rc, out = quiet(wr.main, ["play", "chromium-bsu", "--from-pc"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.waited, [wr.FROM_PC_WAIT])                # waited for the SSH login first
+        self.assertEqual(len(self.notices), 1)
+        self.assertIn("an SSH login is open", self.notices[0])
+        self.assertIn("tools/gamedb/rate start chromium-bsu", self.notices[0])
+        self.assertEqual(self.calls, [])                                 # nothing started
+        self.rows = []
+        self.assertEqual(quiet(wr.main, ["play", "chromium-bsu", "--from-pc"])[0], 2)
+        self.assertIn("no played test", self.notices[-1])
+        # from a terminal: no window, no wait
+        self.notices.clear()
+        self.waited.clear()
+        self.assertEqual(quiet(wr.main, ["play", "chromium-bsu"])[0], 2)
+        self.assertEqual((self.notices, self.waited), ([], []))
+
+    def test_session_and_form(self):
+        rc, out = quiet(wr.main, ["play", "chromium-bsu", "--from-pc"])
+        self.assertEqual(rc, 0, out)
+        (session, _), (form, stdin) = self.calls
+        self.assertTrue(session[0].endswith("harness/session.sh"))
+        self.assertTrue(form[2].endswith("session-form.py"))
+        self.assertNotIn("--terminal", form)                             # the large-type window on the TV
+        self.assertEqual(stdin, subprocess.DEVNULL)                       # never waits on a terminal that isn't there
+        self.assertEqual(form[3:], [str(self.run_dir), "chromium-bsu", "base"])
+        self.assertTrue((self.run_dir / wr.CHECK).read_text().startswith("# walnut-rate "))
+        self.assertIn("rate fetch", self.notices[-1])                    # the last message: back to the PC
+        self.assertIn("form: not saved (tools/gamedb/rate fetch asks it on the PC)", self.notices[-1])
+        # the same from a terminal of the desktop: the form there, no window
+        self.calls.clear()
+        self.notices.clear()
+        self.assertEqual(quiet(wr.main, ["play", "chromium-bsu"])[0], 0)
+        self.assertIn("--terminal", self.calls[1][0])
+        self.assertEqual(self.notices, [])
+
+    def test_ssh_logins_gone(self):
+        rows = rows_of(DESKTOP + EXTRA["ssh"])
+        old = cleancheck.proc_rows
+        self.addCleanup(setattr, cleancheck, "proc_rows", old)
+        cleancheck.proc_rows = lambda *a, **kw: rows
+        self.assertFalse(saved_ssh_logins_gone(0))
+        cleancheck.proc_rows = lambda *a, **kw: rows_of(DESKTOP)
+        self.assertTrue(saved_ssh_logins_gone(0))
+
+    def test_notice_without_a_display(self):
+        old = os.environ.pop("DISPLAY", None)
+        try:
+            rc, out = quiet(saved_tv_notice, "the check found: too warm")
+        finally:
+            if old is not None:
+                os.environ["DISPLAY"] = old
+        self.assertEqual((rc, out.strip()), (False, "the check found: too warm"))
+
+
+saved_ssh_logins_gone, saved_tv_notice = wr.ssh_logins_gone, wr.tv_notice
 
 
 # ---- the submission check (tools/gamedb/submission_check.py) ---------------------------------------------
@@ -1001,6 +1205,24 @@ class SubmissionCheck(unittest.TestCase):
         self.refused("not TOML", dict(g, **{"submitter.toml": b"nickname = \n"}))
         self.refused("no submitter.toml", {k: v for k, v in g.items() if k != "submitter.toml"})
         self.refused("not a played session", dict(g, **{"bench.txt": b"kind=bench\ngame=chromium-bsu\n"}))
+        # the game's settings: a login or password the scrub blanks, files it leaves out, names git reads as its own
+        self.refused("a saved login token", dict(g, **{"fresh-home/.config/supertuxkart/config-0.10/players.xml":
+                                                        b'<player saved-user="0" saved-token="abc123" />\n'}))
+        self.refused("a saved online name", dict(g, **{"fresh-home/players.xml": b'<p last-online-name="Acct" />\n'}))
+        self.refused("a server password", dict(g, **{"fresh-home/server_config.xml":
+                                                      b'<private-server-password value="pw" />\n'}))
+        self.refused("a password", dict(g, **{"fresh-home/.bzf/2.4/config.cfg": b"set password hunter2\n"}))
+        self.refused("leaves out", dict(g, **{"fresh-home/.quakespasm/history.txt": b"map e1m1\n"}))
+        self.refused("leaves out", dict(g, **{"fresh-home/.minetest/worlds/w/auth.txt": b"x:y:z\n"}))
+        for name in (".gitattributes", "a/.gitignore", ".GITMODULES", ".git. /x", ".gitkeep"):
+            self.refused("not a file a submission has", dict(g, **{"fresh-home/" + name: b"* filter=lfs\n"}))
+        sc.check_files("chromium-bsu", SID, dict(g, **{                # blanked, as the export leaves them: passes
+            "fresh-home/.config/supertuxkart/config-0.10/players.xml":
+                b'<player saved-user="0" saved-token="" last-online-name="" />\n',
+            "fresh-home/.bzf/2.4/config.cfg": b'#set password ""\nset password ""\nset callsign player\n',
+            "fresh-home/.minetest/worlds/w/world.mt": b"world_name = w\n"}), self.EXISTS)
+        reasons = self.refused("not TOML", dict(g, **{"submitter.toml": b"a = " + b"[" * 2000 + b"]" * 2000}))
+        self.assertTrue(len(reasons) < 5, reasons)                     # a plain refusal, not a traceback
         # a word of the run itself (a package's name) is not a host name the scrub missed
         sc.check_files("chromium-bsu", SID, dict(g, **{"Xorg.0.log": b"Current Operating System: Linux mesa 6.12\n"}),
                        self.EXISTS)
@@ -1032,7 +1254,8 @@ class SubmissionCheck(unittest.TestCase):
         self.assertIsNone(sc.RUN_RE.match(RUN.replace("2026", "\u0662\u0660\u0662\u0666")))
         self.refused("not a file a submission has", dict(g, **{"fresh-home/x/.git/config": b"[core]\n"}))
         self.refused("not a file a submission has", dict(g, **{"fresh-home/.GIT./HEAD": b"x\n"}))
-        self.assertEqual(sc.kind_of("fresh-home/.gitconfig")[0], "fresh")
+        self.assertIsNone(sc.kind_of("fresh-home/.gitconfig")[0])           # every name git reads as its own
+        self.assertEqual(sc.kind_of("fresh-home/.config/git-ish.cfg")[0], "fresh")
         # control characters: never printed raw, refused in submitter.toml (C1 too)
         self.assertEqual(sc.shown("a\x1b]52;c;x\x07b\x9bc"), "a\\x1b]52;c;x\\x07b\\x9bc")
         self.refused("one line", good_files(walnut_rate="0.1\x9b2J"))
@@ -1115,7 +1338,7 @@ class SubmissionCheck(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
-# ---- a pull request: walnut-rate submit (gh stubbed) -> a local "GitHub" -> submissions.py show, accept ----
+# ---- a pull request: the exported folder -> a local "GitHub" -> submissions.py (gh stubbed) show, accept ----
 
 GH_STUB = r'''
 import hashlib, json, os, sys
@@ -1154,10 +1377,128 @@ else:
 '''
 
 
+class FakeImport:
+    """import-run.py as accept uses it: writes the session folder (raw/import.toml naming the pull request) and,
+    with publish, the game's page as a first session publishes it"""
+
+    class Refused(Exception):
+        pass
+
+    def __init__(self, publish=False):
+        self.publish, self.calls = publish, 0
+
+    def import_run(self, run, game, content, launcher=None, session=None, tester=None, source=None, submission=None):
+        self.calls += 1
+        f = Path(content) / game / "rating/sessions/2026-10-30-session"
+        write(f / "result.toml", 'schema = 1\nkind = "session"\n')
+        write(f / "raw/import.toml", "submission = %s\n" % json.dumps(submission))
+        if self.publish:
+            idx = Path(content) / game / "index.md"
+            idx.write_text(idx.read_text().replace("draft = true\n", ""))
+        return self.publish
+
+
+class AcceptAndIndex(unittest.TestCase):
+    """submissions.py accept (fetch, import and GitHub stubbed): the game's index.md is committed only when the import
+    published the page, never with someone's uncommitted changes in it; an accept that stopped between the import and
+    the commit is never commented on and closed as if it were in"""
+
+    def setUp(self):
+        self.d = tmpdir()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.sm = load_submissions()
+        self.top = self.d / "ours"
+        self.content = self.top / "gamedb/games"
+        self.index = write(self.content / "g/index.md", '+++\ntitle = "G"\ndraft = true\n+++\n')
+        write(self.content / "g/rating/sessions/1999-01-01-old/raw/old.xz", "old")     # before the switch: main tracks raw/
+        self.git("init", "-q", "-b", "main")
+        for k, v in (("user.name", "t"), ("user.email", "t@example.org"), ("commit.gpgsign", "false")):
+            self.git("config", k, v)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        info = {"game": "g", "id": SID, "run": RUN}
+        files = {sc.SUBMITTER: b'nickname = "tester"\n'}
+        self.sm.fetch_checked = lambda n: ({"head": {"sha": "abc"}}, info, files)
+        work = self.d / "work"
+        write(work / "pr-1" / self.sm.HEAD, "abc\n")
+        write(work / "pr-1" / RUN / "REVIEW.md", "fine\n")
+        os.environ["WALNUT_SUBMISSIONS_DIR"] = str(work)
+        self.addCleanup(os.environ.pop, "WALNUT_SUBMISSIONS_DIR", None)
+        self.closed = []
+        self.sm.comment_and_close = lambda n, body: self.closed.append(n)
+
+    def git(self, *a):
+        return subprocess.run(["git", "-C", str(self.top)] + list(a), check=True, capture_output=True, text=True).stdout.strip()
+
+    def accept(self, ir):
+        self.sm.import_run_module = lambda: ir
+        return quiet(self.sm.main, ["accept", "1", "--content", str(self.content), "--yes"])
+
+    def test_dirty_index_refused(self):
+        self.index.write_text(self.index.read_text() + "a change of someone's, not committed\n")
+        ir = FakeImport(publish=True)
+        rc, out = self.accept(ir)
+        self.assertIn("has changes not committed", str(rc) + out)
+        self.assertEqual((ir.calls, self.closed, self.git("rev-list", "--count", "HEAD")), (0, [], "1"))
+        self.assertIn("not committed", self.index.read_text())
+
+    def test_index_only_when_published(self):
+        write(self.content / "g/notes.txt", "unrelated\n")
+        rc, out = self.accept(FakeImport(publish=False))
+        self.assertEqual(rc, 0, out)
+        changed = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertTrue(changed and all("/rating/sessions/2026-10-30-session/" in c for c in changed), changed)
+        self.assertEqual(self.closed, [1])
+
+    def test_published_index_goes_along(self):
+        rc, out = self.accept(FakeImport(publish=True))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("gamedb/games/g/index.md", self.git("show", "--name-only", "--format=", "HEAD").splitlines())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_stopped_before_the_commit(self):
+        real = self.sm.commit
+
+        def fails(*a, **k):
+            raise subprocess.CalledProcessError(1, ["git", "commit"])
+        self.sm.commit = fails
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.accept(FakeImport())
+        self.sm.commit = real
+        rc, out = self.accept(FakeImport())          # imported, not committed: no comment, no close
+        self.assertIn("but not committed", str(rc) + out)
+        self.assertEqual(self.closed, [])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "by hand")
+        rc, out = self.accept(FakeImport())
+        self.assertEqual(rc, 0, out)
+        self.assertIn("imported already", out)
+        self.assertEqual(self.closed, [1])
+
+    def test_publish_draft_restores_the_page(self):
+        import types
+        ir = import_run_module()
+        before = self.index.read_text()
+        for exc in (RuntimeError("boom"), KeyboardInterrupt()):
+            def boom(*a, exc=exc):
+                raise exc
+            ir.check = types.SimpleNamespace(licensed=lambda r: None, context=lambda r, c: None, check_game=boom)
+            with self.assertRaises(type(exc)):
+                ir.publish_draft(self.content, "g")
+            self.assertEqual(self.index.read_text(), before)
+        ir.check = types.SimpleNamespace(licensed=lambda r: None, context=lambda r, c: None,
+                                         check_game=lambda *a: ["no summary"])
+        self.assertEqual(ir.publish_draft(self.content, "g"), (False, ["no summary"]))
+        self.assertEqual(self.index.read_text(), before)
+        ir.check = types.SimpleNamespace(licensed=lambda r: None, context=lambda r, c: None, check_game=lambda *a: [])
+        self.assertEqual(ir.publish_draft(self.content, "g"), (True, []))
+        self.assertNotIn("draft", self.index.read_text())
+
+
 class PullRequest(unittest.TestCase):
-    """walnut-rate submit through a stubbed gh: a fork, one commit adding only the folder, the pull request; that
-    commit as the merge commit of a local repository standing in for GitHub; submissions.py show (the checker on it)
-    and accept (gh stubbed): the same record as our own import, committed, the pull request commented on and closed"""
+    """the exported folder as a pull request's one commit, the merge commit of a local repository standing in for
+    GitHub; submissions.py show (the checker on it) and accept (gh stubbed): the same record as our own import,
+    committed, the pull request commented on and closed"""
 
     def gh_stub(self, d, responses):
         st = d / "gh"
@@ -1180,59 +1521,24 @@ class PullRequest(unittest.TestCase):
     def test_round_trip(self):
         if not shutil.which("magick") or not shutil.which("git"):
             self.skipTest("no ImageMagick or git")
-        import base64
         ex = Export()
         d = tmpdir()
         try:
             g, sd, run = ex.rebuilt_run(d)
             up = "nanobyte-dev/walnut-linux"
-            st = self.gh_stub(d, {
-                "GET user": {"login": "tester"},
-                "GET repos/" + up: {"owner": {"login": "nanobyte-dev"}, "default_branch": "main"},
-                "GET repos/%s/git/ref/heads/main" % up: {"object": {"sha": "b" * 40}},
-                "GET repos/%s/git/commits/%s" % (up, "b" * 40): {"tree": {"sha": "c" * 40}},
-                "POST repos/%s/forks" % up: {"full_name": "tester/walnut-linux"},
-                "GET repos/tester/walnut-linux/git/ref/heads/main": {"object": {"sha": "b" * 40}}})
-            old_ident, old_out = wr.console_identity, wr.OUT
-            wr.console_identity = lambda run=None: (ex.IDENT[0], ex.IDENT[1], ex.HOME, [])
+            st = self.gh_stub(d, {})
+            old_out = wr.OUT
             wr.OUT = run.parent
-            self.addCleanup(setattr, wr, "console_identity", old_ident)
             self.addCleanup(setattr, wr, "OUT", old_out)
-            sub = [run.name, "--nick", "tester", "--publish", "yes", "--yes"]
-            # no gh, then gh not logged in: the steps by hand, nothing sent
-            old_cmd = wr.gh_cmd
-            wr.gh_cmd = lambda: None
-            rc, out = quiet(wr.cmd_submit, sub)
-            wr.gh_cmd = old_cmd
-            self.assertEqual(rc, 1, out)
-            self.assertIn("isn't installed", out)
-            self.assertIn("Upload files", out)
-            rc, out = quiet(wr.cmd_submit, sub)
-            self.assertEqual(rc, 1, out)
-            self.assertIn("gh auth login", out)
-            self.assertFalse([c for c in self.calls(st) if "POST" in c["args"]])
-            # logged in: the pull request
-            (st / "logged-in").touch()
-            rc, out = quiet(wr.cmd_submit, sub)
-            self.assertEqual(rc, 0, out)
-            url = wr.submissions(run)[-1][1]
-            self.assertEqual(url, "https://github.com/nanobyte-dev/walnut-linux/pull/1")
-            self.assertIn("sent: " + url, quiet(wr.cmd_status, [])[1])
-            self.assertEqual(quiet(wr.cmd_submit, [run.name, "--yes"])[0], 1)          # sent already
-            calls = self.calls(st)
-            posts = {at(c): c["body"] for c in calls if c["args"][:3] == ["api", "-X", "POST"]}
-            tree = posts["repos/tester/walnut-linux/git/trees"]
-            sid = wr.submission_id(run)
+            # the tester's side: the exported folder (tools/gamedb/rate fetch commits the same folder; test_rate.py)
+            (d / "usb").mkdir()
+            self.assertEqual(ex.export(run, d / "usb"), 0)
+            folder, _, sid = ex.folder(d / "usb")
+            self.assertIn("exported ", quiet(wr.cmd_status, [])[1])
             top = "submissions/%s/%s/" % (g, sid)
-            self.assertEqual(tree["base_tree"], "c" * 40)
-            self.assertTrue(all(e["path"].startswith(top) and e["mode"] == "100644" for e in tree["tree"]))
-            self.assertEqual(posts["repos/tester/walnut-linux/git/commits"]["parents"], ["b" * 40])
-            pr = posts["repos/%s/pulls" % up]
-            self.assertEqual((pr["head"], pr["base"], pr["maintainer_can_modify"]),
-                             ("tester:submission-%s-%s" % (g, sid), "main", False))
-            self.assertIn("publish = true", pr["body"])
-            # "GitHub": a base commit with the game's played test, the pull request's commit of exactly the blobs
-            # sent, refs/pull/1/merge
+            title = "Session %s of %s" % (sid, g)
+            # "GitHub": a base commit with the game's played test, the pull request's commit adding only the folder,
+            # refs/pull/1/merge
             gh_repo = d / "github"
             gh_repo.mkdir()
             self.git(gh_repo, "init", "-q", "-b", "main")
@@ -1245,13 +1551,12 @@ class PullRequest(unittest.TestCase):
             self.git(gh_repo, "add", "-A")
             self.git(gh_repo, "commit", "-qm", "base")
             self.git(gh_repo, "switch", "-qc", "pr")
-            for e in tree["tree"]:
-                f = gh_repo / e["path"]
-                f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_bytes(base64.b64decode((st / "blobs" / e["sha"]).read_text()))
+            shutil.copytree(folder, gh_repo / top)
             self.git(gh_repo, "add", "-A")
-            self.git(gh_repo, "commit", "-qm", "a played session")
+            self.git(gh_repo, "commit", "-qm", title)
             head = self.git(gh_repo, "rev-parse", "HEAD")
+            paths = self.git(gh_repo, "diff", "--name-only", "HEAD^", "HEAD").splitlines()
+            self.assertTrue(paths and all(x.startswith(top) for x in paths), paths)
             self.git(gh_repo, "switch", "-q", "main")
             self.git(gh_repo, "merge", "-q", "--no-ff", "-m", "merge", "pr")
             self.git(gh_repo, "update-ref", "refs/pull/1/merge", "HEAD")
@@ -1271,10 +1576,10 @@ class PullRequest(unittest.TestCase):
             self.git(ours, "commit", "-qm", "base")
             (st / "responses.json").write_text(json.dumps({
                 "GET repos/%s/pulls/1" % up: {"number": 1, "state": "open", "head": {"sha": head},
-                                               "user": {"login": "tester"}, "title": pr["title"]},
+                                               "user": {"login": "tester"}, "title": title},
                 "GET repos/%s/pulls?state=open&per_page=100" % up: [
-                    {"number": 1, "head": {"sha": head}, "user": {"login": "tester"}, "title": pr["title"]}],
-                "GET repos/%s/pulls/1/files?per_page=100" % up: [{"filename": e["path"]} for e in tree["tree"]],
+                    {"number": 1, "head": {"sha": head}, "user": {"login": "tester"}, "title": title}],
+                "GET repos/%s/pulls/1/files?per_page=100" % up: [{"filename": x} for x in paths],
                 "GET repos/%s/commits/%s/check-runs?per_page=100" % (up, head): {
                     "check_runs": [{"name": "validate", "conclusion": "success"}]}}))
             env = {"WALNUT_SUBMISSIONS_GIT": "file://%s" % gh_repo, "WALNUT_SUBMISSIONS_DIR": str(d / "work")}

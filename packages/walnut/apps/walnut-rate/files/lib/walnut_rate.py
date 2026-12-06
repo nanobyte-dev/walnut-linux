@@ -1,26 +1,29 @@
 """walnut_rate.py: walnut-rate, played sessions for anyone with a Walnut PS3 (the walnut-rate package; docs/games/
 SUITE.md "Played sessions", docs/GAMEDB.md "How a game is tested"). Python stdlib (and python3-pil for the
-screenshots' JPEGs), run from a terminal of the desktop as the player:
+screenshots' JPEGs), run as the player, from a terminal of the desktop or from a PC (tools/gamedb/rate):
 
   walnut-rate list                      the games with a played test: installed or not, medal, sessions so far
-  walnut-rate check [--close]           is the console clean for a session? (bench/harness/cleancheck.py)
-  walnut-rate play GAME [LAUNCHER] [--close]
+  walnut-rate check [--close] [GAME]    is the console clean for a session? (bench/harness/cleancheck.py); with
+                                        GAME, also whether that game has a played test and is installed
+  walnut-rate play GAME [LAUNCHER] [--close] [--from-pc]
                                         the check, then the session exactly as session.sh runs it for us (fresh
                                         defaults, game mode, the recorder, screenshots), watched for interference
                                         (BENCH_WATCH=1), with the root reads through walnut-rate-helper
-                                        (BENCH_ROOT_HELPER); then the terminal form and a summary
-  walnut-rate export RUN DIR [--nick NAME] [--publish yes] [--yes]
+                                        (BENCH_ROOT_HELPER); then the form and a summary. --from-pc: started by
+                                        tools/gamedb/rate start on a PC (systemd-run, no terminal): it waits up
+                                        to FROM_PC_WAIT seconds for that SSH login to end, shows a refusal in a
+                                        window on the TV, and the form is the large-type window
+  walnut-rate export RUN DIR [--nick NAME] [--publish yes] [--yes] [--from-pc]
                                         the session as the folder a submission adds, DIR/submissions/<game>/<id>/:
                                         the run directory as tools/gamedb/import-run.py reads it (shots as JPEG),
                                         the check's record, submitter.toml; scrubbed of the console's user, host
                                         and addresses, checked by submission_check.py, its contents and sizes shown
-                                        before anything is written; then the steps to send it from a PC
-  walnut-rate submit [RUN] [--nick NAME] [--publish yes] [--repo OWNER/NAME] [--yes] [--again]
-                                        the same folder (RUN: default the newest), shown with its size, sent on your
-                                        yes as a GitHub pull request to nanobyte-dev/walnut-linux (--repo or
-                                        WALNUT_RATE_REPO: elsewhere, a test fork) with gh when it is installed and
-                                        logged in; else the steps by hand. The link is kept with the run
-  walnut-rate status                    the sessions on this console and what became of them (exported, sent)
+                                        before anything is written; then the steps to send it from a PC's web
+                                        browser (--from-pc: without them, tools/gamedb/rate fetch runs it)
+  walnut-rate status                    the sessions on this console and what became of them (exported)
+
+A session goes to GitHub from a PC: tools/gamedb/rate fetch in a clone of the repository, or the exported folder
+uploaded in a web browser (the steps export prints). The console itself never talks to GitHub.
 
 The package's tree (/usr/lib/walnut-rate): bench/ (harness/, lib/, games/<id>/: the same files make bench-push
 copies to /var/tmp/bench for our own runs), evidence.py (tools/gamedb/'s: the scrub), submission_check.py
@@ -52,6 +55,17 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 RUN_RE = re.compile(r"^(?:ps3-bench-)?\d{8}T\d{6}Z-session-([a-z0-9][a-z0-9-]*)-([a-z0-9]+)$")   # ps3-bench.sh's names
 LOG = "walnut-rate.log"         # in the run directory: what walnut-rate did with it (exports)
 CHECK = "clean-check.txt"       # in the run directory: the check before the session (submission_check.EXTRA_FILES)
+FROM_PC_WAIT = 30               # --from-pc: seconds to wait for the SSH login that started the session to end
+NOTICE_SECONDS = 15 * 60        # --from-pc: a message on the TV closes by itself after this
+UPLOAD_MAX = 100                # GitHub's web upload takes at most this many files at once
+
+# The consent asked before a session leaves the console or the PC (walnut-rate export, tools/gamedb/rate fetch).
+PUBLIC = ("A session you send is public. It goes to GitHub as a pull request, where anyone can read its files\n"
+          "(the logs, the game's own settings, your answers, the screenshots). The commit's name and e-mail\n"
+          "address and your GitHub account name show on it too. The session is published on walnut.nanobyte.dev\n"
+          "under CC BY 4.0 (Creative Commons Attribution), credited to your nickname, or to \"a tester\" when you\n"
+          "give none. If you ask us to remove it, we take it off the site and out of the repository's\n"
+          "current files, but copies stay in the repository's history and in the pull request on GitHub.")
 
 
 def _harness():
@@ -137,13 +151,35 @@ def cmd_list(args):
 
 # ---- check -----------------------------------------------------------------------------------------
 
-def run_check(close=False, out=sys.stdout):
+SSH_BLOCK = "an SSH login is open"      # cleancheck's words for another login
+SSH_MASTER = ("an SSH login can be a shared connection that a PC keeps open (ControlMaster or ControlPersist in "
+              "its SSH settings): on that PC, ssh -O exit USER@ADDRESS closes it")
+
+
+def game_problems(game, rows=None):
+    """[str] why GAME can't be played now: not a game id, no played test in this package, its package not installed
+    (when the catalog names it and dpkg says so)"""
+    if not ID_RE.match(game):
+        return ["%r is not a game id (walnut-rate list shows them)" % game[:64]]
+    rows = {r[0]: r for r in (games_list() if rows is None else rows)}
+    if game not in rows:
+        return ["%s has no played test (walnut-rate list shows the games that have one)" % game]
+    if rows[game][2] is False:
+        return ["%s is not installed: install it with Walnut Games (or sudo apt install), then start again" % game]
+    return []
+
+
+def run_check(close=False, out=sys.stdout, game=None):
+    """(ready, the report) of the clean-system check, with GAME's problems as blocks when a game is named"""
     _harness()
     import cleancheck
-    again = lambda: cleancheck.check(os.getpid(), str(BENCH), str(HELPER), str(OUT))
+    extra = [cleancheck.Finding("block", x) for x in (game_problems(game) if game else [])]
+    again = lambda: cleancheck.check(os.getpid(), str(BENCH), str(HELPER), str(OUT)) + extra
     f = again()
     if close:
         f = cleancheck.close_and_check(f, again, out=out)
+    if any(x.level == "block" and x.text.startswith(SSH_BLOCK) for x in f):
+        f.append(cleancheck.Finding("note", SSH_MASTER))
     buf = io.StringIO()
     ready = cleancheck.report(f, buf)
     out.write(buf.getvalue())
@@ -152,13 +188,86 @@ def run_check(close=False, out=sys.stdout):
 
 def cmd_check(args):
     close = "--close" in args
-    if [a for a in args if a != "--close"]:
+    rest = [a for a in args if a != "--close"]
+    if len(rest) > 1 or [a for a in rest if a.startswith("-")]:
         return usage()
     print("walnut-rate check: looking at the console (a few seconds)")
-    ready, _ = run_check(close)
+    ready, _ = run_check(close, game=rest[0] if rest else None)
     if not ready and not close:
         print("(walnut-rate check --close asks the windows and programs above to close)")
     return 0 if ready else 1
+
+
+# ---- messages on the TV (--from-pc: no terminal) ----------------------------------------------------
+
+def form_palette():
+    """the form's colours (bench/harness/session-form.py's BG, TEXT, ACCENT), so a message looks like it; {} when
+    the file can't be read"""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("session_form", BENCH / "harness" / "session-form.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return {k: getattr(m, k) for k in ("BG", "TEXT", "ACCENT")}
+    except Exception:
+        return {}
+
+
+def tv_notice(text, seconds=NOTICE_SECONDS):
+    """text in a large window on the desktop until OK (or seconds), for a session started from a PC; xmessage
+    when Tk can't open one. Printed too (journalctl --user keeps it). True when a window was shown"""
+    print(text, flush=True)
+    if not os.environ.get("DISPLAY"):
+        return False
+    try:
+        import tkinter as tk
+        pal = form_palette()
+        colours = {"bg": pal["BG"], "fg": pal["TEXT"]} if pal else {}
+        root = tk.Tk()
+        root.title("walnut-rate")
+        if pal:
+            root.configure(bg=pal["BG"])
+        big = 22 if root.winfo_screenheight() >= 1000 else 15
+        tk.Label(root, text=text, font=("DejaVu Sans", big), justify="left", wraplength=root.winfo_screenwidth() - 300,
+                 **colours).pack(padx=48, pady=(36, 18))
+        ok = tk.Button(root, text="OK", font=("DejaVu Sans", big, "bold"), command=root.destroy, padx=40,
+                       **({"bg": pal["ACCENT"], "fg": pal["BG"]} if pal else {}))
+        ok.pack(pady=(0, 36))
+        for key in ("<Return>", "<KP_Enter>", "<Escape>"):
+            root.bind(key, lambda e: root.destroy())
+        root.update_idletasks()
+        w, h = root.winfo_reqwidth(), root.winfo_reqheight()
+        root.geometry("+%d+%d" % (max(0, (root.winfo_screenwidth() - w) // 2), max(0, (root.winfo_screenheight() - h) // 2)))
+        root.attributes("-topmost", True)
+        root.after(seconds * 1000, root.destroy)
+        ok.focus_force()
+        root.mainloop()
+        return True
+    except Exception:          # no tkinter, or no display it can open
+        pass
+    xm = shutil.which("xmessage")
+    if not xm:
+        return False
+    try:
+        subprocess.run([xm, "-center", "-timeout", str(seconds), "-buttons", "OK:0", text], timeout=seconds + 10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
+def ssh_logins_gone(wait=FROM_PC_WAIT):
+    """--from-pc: wait up to `wait` seconds for every SSH login to end (the one that ran systemd-run is closing).
+    True when none is left; False after the wait (the check then names what is left)"""
+    _harness()
+    import cleancheck
+    end = time.monotonic() + wait
+    while True:
+        if not cleancheck.ssh_logins(cleancheck.proc_rows()):
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1)
 
 
 # ---- play ------------------------------------------------------------------------------------------
@@ -191,7 +300,7 @@ def minutes(s):
     return "%d min %02d s" % (s // 60, s % 60)
 
 
-def summary(run, out=sys.stdout):
+def summary(run, out=sys.stdout, from_pc=False):
     b = kv(Path(run) / "bench.txt")
     shots = [line for line in (Path(run) / "bench.txt").read_text(errors="replace").splitlines()
              if line.startswith(("shot=", "shot_mark="))] if (Path(run) / "bench.txt").exists() else []
@@ -205,6 +314,7 @@ def summary(run, out=sys.stdout):
            "the input devices" if (Path(run) / "input.tsv").exists() else "no input log"]
     p("   recorded: " + ", ".join(rec))
     p("   the form: " + ("saved" if (Path(run) / "session.toml").exists() else
+                         "not saved (tools/gamedb/rate fetch asks it on the PC)" if from_pc else
                          "not saved (answer it later: python3 -I %s --terminal %s %s base)" %
                          (BENCH / "harness" / "session-form.py", run, b.get("game", "GAME"))))
     if b.get("interfered") == "1" or b.get("unexpected"):
@@ -213,50 +323,73 @@ def summary(run, out=sys.stdout):
     if b.get("temp_stop") == "1" or (Path(run) / "THERMAL").exists():
         p("!! stopped by the temperature limit: let the PS3 cool down")
     p("   the run: %s" % run)
-    p("next: walnut-rate submit  sends it to us as a GitHub pull request (it shows what goes in first and asks), or\n"
-      "      walnut-rate export %s DIR writes it to DIR (a USB stick) to send from a PC" % Path(run).name)
+    if from_pc:
+        p("next: on the PC, tools/gamedb/rate fetch brings the session over and commits it for a pull request")
+    else:
+        p("next: to send it, either run tools/gamedb/rate fetch on a PC with a clone of the repository (it fetches\n"
+          "      the session over SSH), or write it to a USB stick for a web browser's upload:\n"
+          "      walnut-rate export %s /media/$USER/STICK" % Path(run).name)
     return b
 
 
 def cmd_play(args):
     close = "--close" in args
-    args = [a for a in args if a != "--close"]
-    if not 1 <= len(args) <= 2:
+    from_pc = "--from-pc" in args
+    args = [a for a in args if a not in ("--close", "--from-pc")]
+    if not 1 <= len(args) <= 2 or [a for a in args if a.startswith("-")]:
         return usage()
     game = args[0]
-    if not ID_RE.match(game):
-        print("walnut-rate: not a game id: %r (walnut-rate list)" % game[:64])
-        return 2
-    if game not in [r[0] for r in games_list(cat={})]:
-        print("walnut-rate: %s has no played test (walnut-rate list)" % game)
+    again = "start it again from the PC: tools/gamedb/rate start %s" % game if from_pc else \
+        "walnut-rate play %s again" % game
+    bad = game_problems(game)
+    if bad:
+        msg = "walnut-rate: %s" % bad[0]
+        if from_pc:
+            tv_notice("The session didn't start: %s." % bad[0])
+        else:
+            print(msg)
         return 2
     _harness()
     import cleancheck
+    if from_pc and not ssh_logins_gone():
+        print("walnut-rate: an SSH login is still open after %d s" % FROM_PC_WAIT)
     print("walnut-rate play %s: the check first (a few seconds)" % game)
     ready, record = run_check(close)
     if not ready:
-        print("walnut-rate: not starting; fix the above, then walnut-rate play %s again%s" %
-              (game, "" if close else " (--close asks them to close)"))
+        if from_pc:
+            tv_notice("The session didn't start. The check found:\n\n%s\nFix this, then %s." % (record.rstrip(), again))
+        else:
+            print("walnut-rate: not starting; fix the above, then %s%s" % (again, "" if close else " (--close asks them to close)"))
         return 1
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     record = "# walnut-rate %s check before the session, %s\n%s" % (version(), stamp, record)
     print("\nThe game starts now. Play it normally and quit it from its own menu when you are done: there is no time\n"
           "limit (ten minutes or more is good). To show something (a glitch): Alt+F12 on the keyboard, or Select+Start\n"
           "on the gamepad, takes a screenshot. Don't use the console for anything else meanwhile, and no SSH: that\n"
-          "spoils the session. The form follows here when the game is over.\n")
+          "spoils the session. The form follows %s when the game is over.\n" % ("on the TV" if from_pc else "here"))
     with tempfile.TemporaryDirectory(prefix="walnut-rate-") as tmp:
         rf = Path(tmp) / "run"
         cmd = [str(BENCH / "harness" / "session.sh"), game] + args[1:]
         rc = subprocess.call(cmd, env=session_env(rf, cleancheck.ps3_bench() or "ps3-bench.sh"))
         run = rf.read_text().strip() if rf.exists() else ""
     if not run or not Path(run).is_dir():
-        print("walnut-rate: the session made no run (session.sh exit %d; its log: ~/.cache/ps3-session/)" % rc)
+        msg = "the session made no run (session.sh exit %d; its log: ~/.cache/ps3-session/)" % rc
+        if from_pc:
+            tv_notice("Something went wrong: %s." % msg)
+        else:
+            print("walnut-rate: " + msg)
         return 1
     Path(run, CHECK).write_text(record)
     print()
-    subprocess.call([sys.executable, "-I", str(BENCH / "harness" / "session-form.py"), "--terminal", run, game, "base"])
+    # the form: on the terminal it was typed in; from a PC, the large-type window on the TV (no terminal there)
+    form = [sys.executable, "-I", str(BENCH / "harness" / "session-form.py")] + ([] if from_pc else ["--terminal"])
+    subprocess.call(form + [run, game, "base"], stdin=subprocess.DEVNULL if from_pc else None)
     print()
-    summary(run)
+    buf = io.StringIO()
+    summary(run, buf, from_pc)
+    print(buf.getvalue(), end="")
+    if from_pc:
+        tv_notice("The session is over and recorded. Press OK, then go back to the PC.\n\n" + buf.getvalue().rstrip())
     return 0
 
 
@@ -283,10 +416,7 @@ def cmd_status(args):
             state.append("disturbed: not rated")
         exp = [line for line in (r / LOG).read_text(errors="replace").splitlines() if line.startswith("exported ")] \
             if (r / LOG).exists() else []
-        sub = submissions(r)
-        if sub:
-            state.append("sent: %s (%s)" % (sub[-1][1], sub[-1][0]))
-        state.append(exp[-1] if exp else "not exported" if not sub else None)
+        state.append(exp[-1] if exp else "not exported")
         print("%-34s  %-14s  %-12s  %-6s  %-5s  %s" % (r.name, b.get("game", "?"), minutes(b.get("play_seconds")),
                                                      b.get("ended", "?"), "yes" if (r / "session.toml").exists() else "no",
                                                      "; ".join(x for x in state if x)))
@@ -296,8 +426,8 @@ def cmd_status(args):
 # ---- export ----------------------------------------------------------------------------------------
 # A session leaves the console as one folder, submissions/<game>/<id>/ (tools/gamedb/submission_check.py: what it
 # holds and what the check refuses), sent as a GitHub pull request to nanobyte-dev/walnut-linux that adds only that
-# folder (the user, 2026-10-30: no receiver of ours). export writes it to a directory (a USB stick), submit opens the
-# pull request with gh when gh is installed and logged in, else prints the steps by hand.
+# folder (no receiver of ours). export writes it to a directory: a USB stick for a web browser's upload, or a
+# temporary directory that tools/gamedb/rate fetch copies to the PC (--from-pc) and commits there.
 
 def resolve_run(name, out_dir=None):
     if name == "last":
@@ -503,7 +633,7 @@ def submitter_toml(nick, run, game, sid):
 
 def submission_id(run, fresh=False):
     """the session's submission id (submission_check.ID_RE: its date and six random letters or digits), kept in the
-    run's walnut-rate.log so an export and a submit of the same run name the same folder"""
+    run's walnut-rate.log so every export of the same run names the same folder"""
     if not fresh:
         try:
             for line in reversed((Path(run) / LOG).read_text(errors="replace").splitlines()):
@@ -531,10 +661,15 @@ def build_folder(run, dest, ident, home, nick, sid, progress=None):
     for rel, kind, src in plan:
         if kind != "text":
             continue
+        text = src.read_bytes().decode("utf-8", "surrogateescape")
+        if rel.startswith("fresh-home/"):       # the game's settings: a saved login or password blanked, some files left out
+            text = ev.fresh_scrub(rel[len("fresh-home/"):], text)
+            if text is None:
+                continue
         orel = scrub_text(rel, ident, home)
         out = dest / orel
         out.parent.mkdir(parents=True, exist_ok=True)
-        text = scrub_text(src.read_bytes().decode("utf-8", "surrogateescape"), ident, home)
+        text = scrub_text(text, ident, home)
         for what, m in ev.leftovers(text, ident):
             problems.append("%s: %s left (%r)" % (orel, what, m))
         if home and home not in ("/", "") and home in text:
@@ -572,8 +707,8 @@ def build_folder(run, dest, ident, home, nick, sid, progress=None):
 
 
 def bundle_args(args, npos, flags=()):
-    """(positional, {--nick, --publish, --repo}, {flag: bool}) of export's and submit's arguments; None: usage"""
-    opts = {"--nick": None, "--publish": None, "--repo": None}
+    """(positional, {--nick, --publish}, {flag: bool}) of export's arguments; None: usage"""
+    opts = {"--nick": None, "--publish": None}
     on = {f: f in args for f in ("--yes",) + tuple(flags)}
     args = [a for a in args if a not in on]
     pos = []
@@ -609,9 +744,14 @@ def session_run(name):
     return run
 
 
-PUBLIC = ("A submission is public: it goes to GitHub as a pull request, where anyone can read its files (the logs,\n"
-          "your answers, the screenshots), and GitHub keeps them even after we close it. Your GitHub account name\n"
-          "shows on it too. Walnut publishes the session on walnut.nanobyte.dev once it is reviewed.")
+NICK_MAX = 40          # submission_check.SUBMITTER_KEYS' nickname
+
+
+def nickname_problem(nick):
+    """why the nickname can't be used, or None (the PC's tools/gamedb/rate asks the same)"""
+    if len(nick) > NICK_MAX or any(ord(c) < 32 or 127 <= ord(c) < 160 for c in nick):
+        return "the nickname: at most %d characters on one line" % NICK_MAX
+    return None
 
 
 def submitter_answers(opts):
@@ -619,8 +759,8 @@ def submitter_answers(opts):
     interactive = sys.stdin.isatty()
     nick = opts["--nick"] if opts["--nick"] is not None else (
         ask("A nickname to credit you with on the site (Enter: none, the site says \"a tester\"): ") if interactive else "")
-    if len(nick) > 40 or any(ord(c) < 32 or ord(c) == 127 for c in nick):
-        print("walnut-rate: the nickname: at most 40 characters on one line")
+    if nickname_problem(nick):
+        print("walnut-rate: " + nickname_problem(nick))
         return None
     pub = opts["--publish"]
     if pub is None:
@@ -692,8 +832,8 @@ def stage_root(run):
 
 
 def cmd_export(args):
-    a = bundle_args(args, (2,))
-    if not a or a[1]["--repo"] is not None:
+    a = bundle_args(args, (2,), ("--from-pc",))
+    if not a:
         return usage()
     (name, dest_dir), opts, on = a
     run = session_run(name)
@@ -732,198 +872,33 @@ def cmd_export(args):
         if dest.exists():
             shutil.rmtree(dest)
         os.rename(part, dest)
-    log_run(run, "exported %s to %s (%d bytes)" % (now_stamp(), dest, total))
+    log_run(run, "exported %s to %s (%d bytes)%s" % (now_stamp(), dest, total, " for a PC" if on["--from-pc"] else ""))
+    if on["--from-pc"]:
+        print("walnut-rate: the folder is ready for the PC (%s, %d files)." % (human(total), len(files)))
+        return 0
     print("walnut-rate: wrote %s (%s, %d files)." % (dest, human(total), len(files)))
-    print(manual_steps(dest_dir, rel, run.name))
+    print(browser_steps(rel, len(files)))
     return 0
 
 
-# ---- submit ----------------------------------------------------------------------------------------
-
-SUBMITTED_RE = re.compile(r"^submitted (\S+) pr (\S+)")
-
-
-def submissions(run):
-    """[(when, the pull request's URL)] of the run's submissions (its walnut-rate.log)"""
-    try:
-        lines = (Path(run) / LOG).read_text(errors="replace").splitlines()
-    except OSError:
-        return []
-    return [(m[1], m[2]) for m in map(SUBMITTED_RE.match, lines) if m]
-
-
-def target_repo(opts):
-    r = opts.get("--repo") or os.environ.get("WALNUT_RATE_REPO") or _checker().REPO
-    if not re.fullmatch(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}", r):
-        raise ValueError("%r: OWNER/NAME of a GitHub repository" % r)
-    return r
-
-
-def manual_steps(where, rel, run_name, repo=None):
-    repo = repo or _checker().REPO
-    return ("To send it from another computer (a PC with a browser):\n"
-            "  1. walnut-rate export %s /media/$USER/<your stick> writes it to a USB stick%s.\n"
-            "  2. On the PC, sign in to github.com, open https://github.com/%s and press Fork.\n"
-            "  3. In your fork: Add file -> Upload files, and drag the stick's `submissions` folder onto the page (it\n"
-            "     keeps the folders, %s). \"Create a new branch\", then Propose changes and Create pull request.\n"
-            "  Or with gh on the PC, in a clone of your fork: copy the stick's submissions folder in, then\n"
-            "     git switch -c submission-%s && git add %s && git commit -m 'a played session' &&\n"
-            "     git push -u origin HEAD && gh pr create --repo %s --fill\n"
-            "  The pull request must add only that folder; its check (validate-submission) says whether it is right."
-            % (run_name, " (done: %s)" % where if where else "", repo, rel, Path(rel).name, rel, repo))
-
-
-class GhError(Exception):
-    pass
-
-
-def gh_cmd():
-    return shutil.which("gh")
-
-
-def gh(args, body=None, timeout=300):
-    """gh's output (JSON decoded when it is JSON); raises GhError"""
-    cmd = [gh_cmd() or "gh"] + list(args)
-    try:
-        p = subprocess.run(cmd, input=json.dumps(body) if body is not None else None, capture_output=True,
-                           text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise GhError(str(e))
-    if p.returncode:
-        err = (p.stderr or p.stdout).strip()
-        raise GhError(err[-400:] or "gh exit %d" % p.returncode)
-    try:
-        return json.loads(p.stdout) if p.stdout.strip() else None
-    except ValueError:
-        return p.stdout
-
-
-def api(method, path, body=None):
-    args = ["api", "-X", method, "-H", "Accept: application/vnd.github+json", path]
-    return gh(args + (["--input", "-"] if body is not None else []), body)
-
-
-def gh_ready():
-    """the GitHub login gh works as, or None (no gh, or not logged in)"""
-    if not gh_cmd():
-        return None
-    try:
-        gh(["auth", "status", "--hostname", "github.com"], timeout=60)
-        u = api("GET", "user")
-    except GhError:
-        return None
-    return u.get("login") if isinstance(u, dict) else None
-
-
-def pr_body(run, game, sid, nick, files):
-    b = kv(Path(run) / "bench.txt")
-    total = sum(s for _, s in files)
-    return ("A played session of `%s` from walnut-rate %s (docs/games/SUITE.md \"Played sessions\").\n\n"
-            "| | |\n|---|---|\n| Game | `%s` |\n| Play | %s, ended: %s |\n| Run | `%s` |\n| Credited as | %s |\n"
-            "| Folder | `submissions/%s/%s/`, %d files, %s |\n\n"
-            "The tester agrees that this session (its numbers, answers and screenshots) is published on "
-            "walnut.nanobyte.dev (`submitter.toml`: `publish = true`). Walnut reviews it before it counts; then this "
-            "pull request is closed with a comment, not merged.\n"
-            % (game, version(), game, minutes(b.get("play_seconds")), b.get("ended", "?"), Path(run).name,
-               nick or "a tester", game, sid, len(files), human(total)))
-
-
-def open_pr(repo, login, folder, rel, title, body, branch, progress=print):
-    """the pull request to repo adding only folder's files at rel (submissions/<game>/<id>), through GitHub's API
-    (gh api): a fork of repo (or repo itself when it is the login's), a commit on top of repo's default branch
-    with just those files, a branch, the pull request. Nothing is cloned. Returns its URL"""
-    import base64
-    up = api("GET", "repos/" + repo)
-    owner, main = up["owner"]["login"], up["default_branch"]
-    base = api("GET", "repos/%s/git/ref/heads/%s" % (repo, main))["object"]["sha"]
-    base_tree = api("GET", "repos/%s/git/commits/%s" % (repo, base))["tree"]["sha"]
-    if owner.lower() == login.lower():
-        target = repo
-    else:
-        progress("  your fork of %s" % repo)
-        target = api("POST", "repos/%s/forks" % repo, {"default_branch_only": True})["full_name"]
-        for _ in range(20):            # a new fork takes a moment
-            try:
-                api("GET", "repos/%s/git/ref/heads/%s" % (target, main))
-                break
-            except GhError:
-                time.sleep(3)
-        try:
-            api("POST", "repos/%s/merge-upstream" % target, {"branch": main})
-        except GhError:
-            pass                       # an old fork that can't follow: the commit sits on the upstream's tip anyway
-    tree = []
-    names = sorted(str(p.relative_to(folder)) for p in Path(folder).rglob("*") if p.is_file())
-    for i, n in enumerate(names):
-        progress("  uploading %d of %d: %s" % (i + 1, len(names), n))
-        data = (Path(folder) / n).read_bytes()
-        sha = api("POST", "repos/%s/git/blobs" % target,
-                  {"content": base64.b64encode(data).decode(), "encoding": "base64"})["sha"]
-        tree.append({"path": "%s/%s" % (rel, n), "mode": "100644", "type": "blob", "sha": sha})
-    t = api("POST", "repos/%s/git/trees" % target, {"base_tree": base_tree, "tree": tree})["sha"]
-    c = api("POST", "repos/%s/git/commits" % target, {"message": title, "tree": t, "parents": [base]})["sha"]
-    api("POST", "repos/%s/git/refs" % target, {"ref": "refs/heads/" + branch, "sha": c})
-    head = branch if target == repo else "%s:%s" % (target.split("/")[0], branch)
-    pr = api("POST", "repos/%s/pulls" % repo, {"title": title, "head": head, "base": main, "body": body,
-                                                "maintainer_can_modify": False})
-    return pr["html_url"]
-
-
-def cmd_submit(args):
-    a = bundle_args(args, (0, 1), ("--again",))
-    if not a:
-        return usage()
-    pos, opts, on = a
-    try:
-        repo = target_repo(opts)
-    except ValueError as e:
-        print("walnut-rate: %s" % e)
-        return 2
-    run = session_run(pos[0] if pos else "last")
-    if not run:
-        return 2
-    past = submissions(run)
-    if past and not on["--again"]:
-        print("walnut-rate: %s was sent already, as %s (%s); --again sends it once more" % (run.name, past[-1][1],
-                                                                                           past[-1][0]))
-        return 1
-    ans = submitter_answers(opts)
-    if not ans:
-        return 2
-    sid = submission_id(run)
-    game = kv(run / "bench.txt").get("game", "")
-    with tempfile.TemporaryDirectory(prefix=".walnut-rate-submit-", dir=stage_root(run)) as stage:
-        st = stage_folder(run, stage, ans[0], sid)
-        if st is None:
-            return 1
-        folder, files = st
-        rel = str(folder.relative_to(stage))
-        login = gh_ready()
-        if not login:
-            print("\nwalnut-rate: %s, so it can't open the pull request from here." %
-                  ("gh isn't logged in to GitHub (gh auth login)" if gh_cmd() else
-                   "gh (GitHub's command line) isn't installed"))
-            print(manual_steps(None, rel, run.name, repo))
-            return 1
-        size = sum(s for _, s in files)
-        print("To send: a pull request to %s as %s, adding %s/ (%s)" % (repo, login, rel, human(size)))
-        if not on["--yes"] and not (sys.stdin.isatty() and ask("Open it? [y/N] ", "n").lower() in ("y", "yes")):
-            print("walnut-rate: nothing sent")
-            return 1
-        title = "submissions/%s/%s: a played session (walnut-rate %s)" % (game, sid, version())
-        branch = "submission-%s-%s" % (game, sid) + ("-%d" % int(time.time()) if past else "")
-        try:
-            url = open_pr(repo, login, folder, rel, title, pr_body(run, game, sid, ans[0], files), branch,
-                          progress=lambda s: print(s.ljust(78)[:78], end="\r", flush=True))
-        except (GhError, KeyError, TypeError) as e:
-            print("\nwalnut-rate: GitHub refused it: %s" % str(e)[:400])
-            print("(walnut-rate submit --again tries once more; or by hand:)\n" + manual_steps(None, rel, run.name, repo))
-            return 1
-    print()
-    log_run(run, "submitted %s pr %s (%d bytes)" % (now_stamp(), url, size))
-    print("walnut-rate: sent: %s\nIts check runs there (validate-submission); we look at every session before it "
-          "counts and say so on the pull request. walnut-rate status shows the link again." % url)
-    return 0
+def browser_steps(rel, nfiles):
+    """how to send an exported folder from a PC's web browser (no git, no developer setup), numbered"""
+    repo = _checker().REPO
+    many = ("\n     That is more than GitHub takes at once, so this session can't go this way: send it with git\n"
+            "     from a PC instead (tools/gamedb/rate fetch, https://walnut.nanobyte.dev/gamedb/help/)."
+            if nfiles > UPLOAD_MAX else "")
+    return ("To send it from a PC with a web browser:\n"
+            "  1. Take the USB stick to the PC and sign in to github.com (a free account is enough).\n"
+            "  2. Open https://github.com/%s and press Fork, then Create fork.\n"
+            "  3. In your fork, press Add file, then Upload files, and drag the stick's submissions folder onto the\n"
+            "     page (only this session may be in it). GitHub keeps the folders inside it. It takes up to %d\n"
+            "     files at once; this session has %d.%s\n"
+            "  4. Under the files, choose \"Create a new branch for this commit and start a pull request\", press\n"
+            "     Propose changes, then Create pull request.\n"
+            "The pull request must add only the folder %s/ and nothing else.\n"
+            "Two checks run on it: \"walnut: validate submission\" must pass, and \"submission: import, don't\n"
+            "merge\" is red on purpose (the maintainer imports a session instead of merging the pull request)."
+            % (repo, UPLOAD_MAX, nfiles, many, rel))
 
 
 def usage():
@@ -931,8 +906,7 @@ def usage():
     return 2
 
 
-COMMANDS = {"list": cmd_list, "check": cmd_check, "play": cmd_play, "export": cmd_export, "status": cmd_status,
-            "submit": cmd_submit}
+COMMANDS = {"list": cmd_list, "check": cmd_check, "play": cmd_play, "export": cmd_export, "status": cmd_status}
 
 
 def main(argv):

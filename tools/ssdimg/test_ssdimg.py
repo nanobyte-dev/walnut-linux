@@ -1237,6 +1237,59 @@ class InitRecheck(unittest.TestCase):
             self.assertEqual(calls, ["recheck"], action)
 
 
+class CopyTree(unittest.TestCase):
+    """ssd-install-image.sh's copy_tree (the /home copy and the bench state), cut out of the script and run
+    with stand-ins for tar (logs, then runs the real one) and findmnt (a share mounted in a home): it stays on
+    the source's file system and names what it leaves out, in a dry run too"""
+    SCRIPT = HERE / "ssd-install-image.sh"
+
+    def setUp(self):
+        self.d = SCRATCH / ("copytree-" + self._testMethodName)
+        shutil.rmtree(self.d, ignore_errors=True)
+        self.src, self.dst, b = self.d / "usb" / "home", self.d / "ssd", self.d / "bin"
+        (self.src / "alice" / "share").mkdir(parents=True)
+        (self.src / "alice" / "notes").write_text("mine\n")
+        b.mkdir()
+        self.log = self.d / "log"
+        real_tar = shutil.which("tar")
+        for c, body in (("tar", 'echo "tar $*" >> %s; exec %s "$@"' % (self.log, real_tar)),
+                        ("findmnt", 'printf "%%s\\n" / %s %s/alice/share' % (self.d, self.src))):
+            (b / c).write_text("#!/bin/sh\n%s\n" % body)
+            (b / c).chmod(0o755)
+        lines = self.SCRIPT.read_text().splitlines()
+        start = lines.index(next(x for x in lines if x.startswith("copy_tree() {")))
+        end = lines.index("}", start)
+        self.func = "\n".join(lines[start:end + 1])
+        self.bin = b
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def copy(self, dry):
+        script = ("set -euo pipefail\nDRY=%d\nsay() { echo \">> $*\"; }\n"
+                  "do_() { if [ $DRY = 1 ]; then echo \"[dry-run] $*\"; else \"$@\"; fi; }\n%s\ncopy_tree \"$1\" \"$2\"\n"
+                  % (dry, self.func))
+        env = dict(os.environ, PATH="%s:%s" % (self.bin, os.environ["PATH"]))
+        p = subprocess.run(["bash", "-c", script, "-", str(self.src), str(self.dst)], env=env, capture_output=True,
+                           text=True, timeout=60)
+        return p.returncode, p.stdout + p.stderr
+
+    def test_one_file_system(self):
+        rc, out = self.copy(0)
+        self.assertEqual(rc, 0, out)
+        create = [x for x in self.log.read_text().splitlines() if " -cf - " in x]
+        self.assertEqual(len(create), 1, create)
+        self.assertIn("--one-file-system", create[0].split())
+        self.assertEqual((self.dst / "home" / "alice" / "notes").read_text(), "mine\n")
+        self.assertIn(">> not copied, mounted under %s: %s/alice/share" % (self.src, self.src), out)
+
+    def test_dry_run_names_it_too(self):
+        rc, out = self.copy(1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(">> not copied, mounted under %s: %s/alice/share" % (self.src, self.src), out)
+        self.assertFalse(self.log.exists())
+
+
 if __name__ == "__main__":
     r = unittest.main(exit=False, verbosity=2).result
     shutil.rmtree(SCRATCH, ignore_errors=True)

@@ -15,7 +15,7 @@ run_case() {
 	mkdir -p "$T/sys" "$T/log" "$T/bin" "$T/run"
 	echo "$donly" > "$T/sys/display_only"; echo 1 > "$T/sys/recoveries"; echo 1 > "$T/sys/recovery_failed"
 	echo record > "$T/sys/crash_report"
-	echo 'PS3_DESKTOP_USER=tibi' > "$T/desktop"
+	echo 'PS3_DESKTOP_USER=player' > "$T/desktop"
 	[ "$mark" = 1 ] && : > "$T/run/desktop-restarted"
 	echo 0 > "$T/clock"; : > "$T/calls"; echo alive > "$T/xstate"
 	sed -e "s|^SYS=.*|SYS=$T/sys|" -e "s|^DIR=.*|DIR=$T/log|" -e "s|^DESKTOP_CONF=.*|DESKTOP_CONF=$T/desktop|" \
@@ -37,7 +37,7 @@ run_case() {
 #!/bin/sh
 echo "loginctl \$*" >> $T/calls
 case "\$1" in
-list-sessions) printf ' c2 1000 tibi -     1239 manager -    no -\n c32 1000 tibi seat0 4179 user tty1 no -\n c43 1000 tibi -  4736 user - no -\n' ;;
+list-sessions) printf ' c2 1000 player -     1239 manager -    no -\n c32 1000 player seat0 4179 user tty1 no -\n c43 1000 player -  4736 user - no -\n' ;;
 show-session) [ "\$2" = c32 ] && echo tty1 || echo ;;
 esac
 S
@@ -54,7 +54,7 @@ exit 0
 S
 	printf '#!/bin/sh\n[ "$3" = /proc/4242 ] && echo %s || exit 1\n' "$xuid" > "$T/bin/stat"
 	printf '#!/bin/sh\n[ "$1" = /proc/4242/exe ] && echo %s || exit 1\n' "$xexe" > "$T/bin/readlink"
-	printf '#!/bin/sh\n[ "$2" = tibi ] && echo 1000 || exit 1\n' > "$T/bin/id"
+	printf '#!/bin/sh\n[ "$2" = player ] && echo 1000 || exit 1\n' > "$T/bin/id"
 	cat > "$T/bin/xkill" <<S
 #!/bin/sh
 echo "kill \$* @\$(cat $T/clock)" >> $T/calls
@@ -99,7 +99,7 @@ run_case term 1 term 1000 /usr/lib/xorg/Xorg 0
 run_case never 1 never 1000 /usr/lib/xorg/Xorg 0
 run_case root-x 1 term 0 /usr/lib/xorg/Xorg 0
 run_case other-user 1 never 1001 /usr/lib/xorg/Xorg 0
-run_case renamed 1 never 1000 /home/tibi/Xorg 0
+run_case renamed 1 never 1000 /home/player/Xorg 0
 run_case twice 1 never 1000 /usr/lib/xorg/Xorg 1
 [ "$fails" = 0 ] && echo "gpu-crash-restart-test: all passed" || echo "gpu-crash-restart-test: $fails failure(s)"
 exit $((fails != 0))

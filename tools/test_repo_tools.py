@@ -753,5 +753,86 @@ class StagedDebBuild(unittest.TestCase):
         self.assertNotIn("old_1_all.deb", self.debs())
 
 
+class PublicExportDir(unittest.TestCase):
+    """public-export.sh deletes DIR before it clones into it: only a new or empty directory or an earlier export
+    (its walnut.publicExport mark) may be deleted, never this repository, a directory holding it, or the home.
+    git-filter-repo is a stand-in and the replace list is there, so without the guard the script would reach
+    its rm -rf; tools/licensed.py is missing, so a run that gets past the guard stops right after the clone."""
+
+    def git(self, d, *a):
+        return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.org", *a],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True).stdout
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = self.t = Path(self.tmp.name)
+        # the repository sits inside another one, to test a DIR that holds it
+        self.outer = t / "outer"
+        self.outer.mkdir()
+        self.git(str(self.outer), "init", "-q", "-b", "main")
+        (self.outer / "keep.txt").write_text("outer\n")
+        src = self.src = self.outer / "src"
+        (src / "tools").mkdir(parents=True)
+        self.git(str(src), "init", "-q", "-b", "main")
+        shutil.copy(HERE / "public-export.sh", src / "tools" / "public-export.sh")
+        (src / "tools" / "public-strip-blobs.txt").write_text("")
+        (src / "tools" / "public-replace.local.txt").write_text("literal:NOT-IN-THIS-REPO\n")
+        (src / "tools" / "public-replace.local.txt").chmod(0o600)
+        (src / "a.txt").write_text("a\n")
+        self.git(str(src), "add", "-A")
+        self.git(str(src), "commit", "-qm", "c")
+        b = t / "bin"
+        b.mkdir()
+        (b / "git-filter-repo").write_text("#!/bin/sh\nexit 0\n")
+        (b / "git-filter-repo").chmod(0o755)
+        self.home = t / "home"
+        self.home.mkdir()
+        self.env = dict(os.environ, PATH="%s:%s" % (b, os.environ["PATH"]), HOME=str(self.home))
+        self.env.pop("WALNUT_PUBLIC_DIR", None)
+
+    def export(self, d, cwd=None):
+        return subprocess.run(["bash", str(self.src / "tools" / "public-export.sh"), str(d)], env=self.env,
+                              cwd=cwd or self.t, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+
+    def refused(self, d, words):
+        r = self.export(d)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn(words, r.stdout)
+        return r
+
+    def test_this_repository_or_what_holds_it_is_refused(self):
+        self.refused(self.src, "is this repository, or holds it")
+        self.refused(self.outer, "is this repository, or holds it")
+        self.refused(str(self.src) + "/.", "is this repository, or holds it")
+        self.assertEqual((self.src / "a.txt").read_text(), "a\n")
+        self.assertEqual((self.outer / "keep.txt").read_text(), "outer\n")
+
+    def test_another_repository_or_the_home_is_refused(self):
+        other = self.t / "other"
+        other.mkdir()
+        self.git(str(other), "init", "-q", "-b", "main")
+        (other / "mine.txt").write_text("mine\n")
+        self.refused(other, "isn't an earlier export")
+        self.assertTrue((other / "mine.txt").exists())
+        self.refused(self.home, "your home")
+        self.assertTrue(self.home.is_dir())
+
+    def test_an_earlier_export_or_an_empty_directory_is_replaced(self):
+        out = self.t / "out"
+        out.mkdir()
+        self.git(str(out), "init", "-q", "-b", "main")
+        self.git(str(out), "config", "walnut.publicExport", "true")
+        (out / "stale.txt").write_text("stale\n")
+        for d in (out, self.t / "empty"):
+            d.mkdir(exist_ok=True)
+            r = self.export(d)
+            self.assertIn("tools/licensed.py names failed", r.stdout)     # past the guard and the clone
+            self.assertFalse((d / "stale.txt").exists())
+            self.assertTrue((d / "a.txt").exists())
+            # the new export is marked, so the next run may replace it
+            self.assertEqual(self.git(str(d), "config", "--get", "walnut.publicExport").strip(), "true")
+
+
 if __name__ == "__main__":
     unittest.main()

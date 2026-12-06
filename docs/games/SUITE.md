@@ -17,7 +17,7 @@ run.sh's summary, perf-post.sh's profiles), `tests/` checks all of it without th
 
 | Path (in `bench/`) | What |
 |---|---|
-| `harness/run.sh` | the runner, on the PS3 as tibi over SSH: `smoke`, `bench`, `suite`, `list`, `session` |
+| `harness/run.sh` | the runner, on the PS3 as the desktop user over SSH: `smoke`, `bench`, `suite`, `list`, `session` |
 | `harness/session.sh`, `session-form.py` | a played session ([below](#played-sessions)) and its end-of-session form |
 | `harness/freshhome.py`, `inputlog.py`, `geom.py` | around a session: the game on fresh defaults (the player's directories set aside and back), the input devices, the window and the pointer |
 | `harness/client.sh` | one game run from a recipe (the X client `ps3-bench.sh x` starts) |
@@ -220,7 +220,7 @@ check and the game's and kernel's errors.
 Before a smoke session: the games installed on the PS3 (`df -h /` first; Debian ports games with `sudo apt
 install`, the Doom ports with `--no-install-recommends`; packages of ours with `make deploy PKGS="..."` from
 the PC, which serves the local builds and installs them with `-t walnut-deploy`, then `dpkg -l` shows the
-`+ps3` version), then `make bench-push`. Run as tibi on the PS3 from `/var/tmp/bench/harness`, in the safe order:
+`+ps3` version), then `make bench-push`. Run as the desktop user on the PS3 from `/var/tmp/bench/harness`, in the safe order:
 software renderers first, the heaviest last, since a graph exception ends the session. Menu games need time
 at the controller: `SMOKE_SECS=300 BENCH_TIMEOUT=420 ./run.sh smoke GAME`. End the session with
 `ps3-bench.sh desktop`. What each game's smoke showed is in its technical notes (the draft bundles with
@@ -256,16 +256,24 @@ The graded test of [GAMEDB.md](../GAMEDB.md#how-a-game-is-tested): a person play
 about ten minutes, started the way the desktop menu starts it. Smoke and bench runs stop the
 desktop, empty the swaps and switch vsync off; a session does none of that.
 
-**Start one** on the PS3, from a terminal of the desktop, with `walnut-rate` (the package of the same name:
-anyone with a Walnut PS3 can run one, and ours run through it too):
+**Start one** with `walnut-rate` (the package of the same name: anyone with a Walnut PS3 can run one, and ours
+run through it too), either from a PC with a clone of the repository, over SSH as the desktop's user:
+
+```
+tools/gamedb/rate start GAME [LAUNCHER] [--close]   # the check over SSH (its findings on the PC), then the session
+                                                    # on the PS3's desktop (systemd-run --user), and it logs out
+tools/gamedb/rate fetch [RUN] [--nick NAME]         # once the game is over: the folder exported on the PS3, copied,
+                                                    # checked and committed on a branch session-<game>-<id>
+```
+
+or on the PS3, from a terminal of the desktop:
 
 ```
 walnut-rate list                    # the games with a played test: installed, medal, sessions so far
-walnut-rate check [--close]         # is the console clean? names what to close
+walnut-rate check [--close] [GAME]  # is the console clean (and GAME installed, with a test)? names what to close
 walnut-rate play GAME [LAUNCHER]    # the check, the session, the form on the terminal, a summary
-walnut-rate submit [RUN]            # a pull request to us on GitHub (default the newest), after showing what and how big
-walnut-rate export RUN DIR          # the same folder as DIR/submissions/<game>/<id>/ (a USB stick), to send from a PC
-walnut-rate status                  # the sessions on this console: play time, form, disturbed, exported, sent
+walnut-rate export RUN DIR          # the folder as DIR/submissions/<game>/<id>/ (a USB stick), for a browser's upload
+walnut-rate status                  # the sessions on this console: play time, form, disturbed, exported
 ```
 
 Our PC-driven flow is unchanged: `make bench-push` puts the same harness in `/var/tmp/bench`, and
@@ -286,6 +294,12 @@ from the repository by `make walnut-rate-bench`, no second copy). `play` runs `s
   the terminal (`session-form.py --terminal`, no Tk), once the desktop is back, writes the check's record into
   the run (`clean-check.txt`) and prints a summary (play time, how it ended, screenshots, dropouts, disturbed or
   not). The player's own `BENCH_*`/`SESSION_*` variables are dropped.
+- `--from-pc` (what `tools/gamedb/rate start` runs, as the systemd user unit `walnut-rate-play`, with `DISPLAY` and
+  `XAUTHORITY` set): there is no terminal, so walnut-rate first waits up to 30 s for the SSH login that started it
+  to end, then runs its own check; a refusal, and at the end the summary, show in a large-type window on the TV
+  (Tk, or xmessage without it), and the form is session-form.py's Tk window. A master connection the PC keeps
+  open (`ControlPersist`) is a login too: `rate` connects with `-o ControlPath=none -o ControlMaster=no`, refuses
+  to start while `ssh -O check` finds one, and the check's SSH finding says how to close one (`ssh -O exit`).
 
 **The clean-system check** (`harness/cleancheck.py`, before every `walnut-rate play`; `walnut-rate check` alone):
 refuses, naming each thing, while any of these is true. Processes: allowed-processes.txt's rules (a name on its
@@ -454,24 +468,45 @@ public). Every text file is scrubbed on the PS3 before it is written, with `tool
 scrub (packaged as `/usr/lib/walnut-rate/evidence.py`) fed the console's identity: the player's login and full
 name, the host name, every address `ip addr` lists, plus the generic MAC, LAN and `/home/<user>` patterns; a name
 that is a word of the logs themselves (bench.txt's keys, package names, `walnut`, `ps3`, `game`) is left as it is
-and said so. What the scrub left (evidence.py's leftovers) stops it, and so does the submission check below,
+and said so. In fresh-home/, the games' own settings, a saved online login is blanked (SuperTuxKart's token, online
+name and user number, a private server's password; BZFlag's password and callsign; the name Luanti and Quake engines
+log in with), and a console's typed history and a world's logins (`auth.txt`) are left out (evidence.py
+`fresh_scrub`); the submission check refuses a folder where one is left. What the scrub left (evidence.py's leftovers) stops it, and so does the submission check below,
 which walnut-rate runs on the folder it made (`/usr/lib/walnut-rate/submission_check.py`). The file list with
 sizes comes first, then the question; the tester is told that the files are public on GitHub, kept there even
 after the pull request is closed, with their GitHub account name on it. The raw files of our own sessions stay
 in the private repository; a tester's are public in their pull request by their choice.
 
-**Sending it in.** `walnut-rate submit [RUN] [--nick NAME] [--publish yes] [--repo OWNER/NAME] [--again]` makes
-the folder, shows it, and when `gh` is installed and logged in (`gh auth status`) asks, then goes through GitHub's
-API without cloning anything: a fork of the repository (none when it is the login's own, a test fork), one commit
-on top of the upstream's default branch that adds only the folder (blobs, a tree on the base's tree, the commit,
-branch `submission-<game>-<id>`), and the pull request with a templated body (the game, play time, run, credit,
-size, the consent), `maintainer_can_modify` off. The link goes into the run's `walnut-rate.log` (`submitted <when>
-pr <url>`), `status` shows it, a second submit needs `--again`. `--repo` or `WALNUT_RATE_REPO` sends it elsewhere.
-Debian has no gh for ppc64 yet (debian-ports' build of gh 2.46.0-4 for ppc64 failed, and the 2026-10-13 snapshot
-has none), so on a console today `submit` prints the steps by hand: `walnut-rate export RUN DIR` writes
-`DIR/submissions/<game>/<id>/` to a USB stick; on a PC, a fork of nanobyte-dev/walnut-linux, "Add file -> Upload
-files" with the stick's `submissions` folder dragged onto it (the folders are kept), a new branch and the pull
-request; or gh from a clone of the fork on the PC.
+**Sending it in.** The console never talks to GitHub (Debian has no ppc64 build of gh, and the PS3 needs no
+GitHub login). The documented path runs on a PC, in a clone of the tester's fork: `tools/gamedb/rate fetch [RUN]
+[--nick NAME] [--noreply ADDRESS] [--host USER@ADDRESS]` asks first whether the game is over (it connects only on
+a yes: a login during play spoils the session), then shows the consent and asks for it and a nickname, and runs
+`walnut-rate export RUN DIR --nick ... --publish yes --yes --from-pc` on the PS3 into a fresh `mktemp -d`, so the
+scrub uses the PS3's own user name, host name and addresses. Every argument sent over SSH is `shlex.quote`d into a
+fixed script that `sh -s` reads. The login hands nothing of the PC's to the console, whatever the tester's SSH
+settings say (`-a -x`, `ClearAllForwardings`, no tunnel or local command), offers only the key given
+(`IdentitiesOnly`), trusts only the host key in `build/ps3_known_hosts` (no system-wide file, no
+`KnownHostsCommand`, never updated from what the console offers), and what the console prints is shown with its
+control characters written out. The folder comes back as a tar stream that `rate` unpacks itself into a new, empty
+directory under `build/tmp/`: only plain files and folders, all under one `submissions/<game>/<id>/`, none outside
+it, never a link, at most submission_check.py's file count and sizes. `submission_check.py folder` checks it before
+anything else reads it; then `rate` scrubs this PC's own names (its user, full name, host name and addresses, and
+the PS3's user and address as the PC knows them) out of the text files and checks again. A folder without
+session.toml (the form wasn't saved on the TV) gets the form on the PC (`tools/gamedb/author session DIR`). The
+commit goes on a new branch `session-<game>-<id>`, made from upstream's or origin's `main` in a temporary `git
+worktree` (the tester's own checkout, index and branch stay as they are; git's hooks run as for any commit), as
+`LOGIN <noreply address>` (`--noreply`, or the address typed at the question) or, after showing them and a yes, git's
+`user.name` and `user.email`. That identity is set outright for author and committer (git's `author.*` and
+`committer.*` settings and `GIT_AUTHOR_*`/`GIT_COMMITTER_*` in the environment can't change it), the time in UTC,
+and read back from the commit before the branch is made. The PC-side scrub runs again after a form answered on the
+PC. The fetched folder never gets a folder the console names without a file in it, nor a name git reads as its
+own (`.gitattributes`, `.gitignore`...): the check refuses those anywhere in a submission. `rate` never pushes: it prints `git push <fork remote> <branch>` and what the two checks
+on the pull request mean. It needs only Python 3.11, git, ssh and the key (docs/DEV-SETUP.md), never passwordless
+sudo. Without git, `walnut-rate export RUN DIR` writes `DIR/submissions/<game>/<id>/` to a USB stick and prints the
+steps for a web browser: a fork of nanobyte-dev/walnut-linux, "Add file -> Upload files" with the stick's
+`submissions` folder dragged onto it (the folders are kept; at most 100 files at once, a session has about 20), a
+new branch and the pull request. The help page ([website/gamedb/content/help.md](../../website/gamedb/content/help.md))
+is the tester's guide to both.
 
 **The check** (`tools/gamedb/submission_check.py`, stdlib): `.github/workflows/validate-submission.yml` runs it on
 every pull request that touches `submissions/` (`pull_request`, never `pull_request_target`: no secrets, contents

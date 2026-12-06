@@ -1,5 +1,6 @@
-# Checks a tester's played session sent as a pull request (walnut-rate submit, or the exported folder uploaded by
-# hand; docs/games/SUITE.md "Played sessions"): the pull request must add only one submissions/<game>/<id>/ folder
+# Checks a tester's played session sent as a pull request (committed on a PC by tools/gamedb/rate fetch, or the
+# exported folder uploaded in a web browser; docs/games/SUITE.md "Played sessions"): the pull request must add only
+# one submissions/<game>/<id>/ folder
 # of a game with a played test, with the known file names and sizes, JPEG screenshots, no links, a well-formed
 # submitter.toml with the tester's consent, and nothing the scrub should have taken out (tools/gamedb/submission_check.py).
 # It runs on pull_request (never pull_request_target): no secrets, a read-only token it doesn't use. The checker

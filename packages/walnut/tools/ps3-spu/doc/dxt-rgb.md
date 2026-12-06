@@ -106,7 +106,7 @@ On the PPE side `touch` (the page pre-touch before submit) now reads the source 
 
 ## 5. On the PS3 (to run)
 
-After `make deploy PKGS="libspeq0"` (the user's call), as tibi over SSH, desktop stopped
+After `make deploy PKGS="libspeq0"` (the maintainer's call), as the desktop user over SSH, desktop stopped
 (`ps3-bench.sh run LABEL -- cmd` or by hand):
 
     speq-dxt --check --path spu                 # RGB cases on the SPEs: "path spu, RGB sources auto", 0 failures

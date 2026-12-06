@@ -15,6 +15,7 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [AGENTS.md](../AGENTS.md) | What an AI agent working here follows on top of RULES.md: git, the shell, the PS3, security review |
 | [PLAN.md](PLAN.md) | The goal, where we are, the user's open decisions (D1-D14) and the five stages of work with their item numbers |
 | [TESTS.md](TESTS.md) | The PS3 test queue and the log of every batch that ran, with its results commit |
+| [AB-TESTING.md](AB-TESTING.md) | How to A/B a driver or Mesa change on the PS3: the two arms, the same-boot A B B A batch, reading abba-report.py's verdict, what counts as a regression |
 | [VALIDATION.md](VALIDATION.md) | The stability patches: the fix ladder (each fix one rung at a time, the tests at every rung; host, then the PS3's Mesa and kernel sessions) and the safety steps of every session |
 
 ## Measured facts (top level)
@@ -41,12 +42,15 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [PACKAGING.md](PACKAGING.md) | The base system and toolchain, how our software becomes Debian packages, the apt repository, deploys |
 | [GAMEDB.md](GAMEDB.md) | Walnut Games: the games database (walnut.nanobyte.dev/gamedb/) and the launcher app, how games are tested, scored and given medals |
 | [PACKAGING.md#game-data](PACKAGING.md#game-data) | Game data import: `walnut-data import`, the app's "Add game files...", the helper and its manifest (the app side in [GAMEDB.md](GAMEDB.md), the `[data_setup]` keys in [gamedb/README.md](../gamedb/README.md)) |
+| [REVIEWING.md](REVIEWING.md) | How a maintainer reviews a pull request on GitHub: the diff, CI, a stranger's code, proof on a PS3, the repository's rules |
+| [GAMEDB-REVIEW.md](GAMEDB-REVIEW.md) | The maintainer's guide to reviewing a GameDB session: what to look at, when to accept, scores and medals, taking a session down |
 | [SECURITY-REVIEW.md](SECURITY-REVIEW.md) | The checklist a reviewer uses for a change to the kernel, drivers, Mesa, root code, installer, CI or the server (generic; findings about open holes stay private) |
 | [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CODE_OF_CONDUCT](../CODE_OF_CONDUCT.md) | How to send a change or a GameDB session and the terms, how to report a vulnerability privately, and the Contributor Covenant |
 | [WALNUT-SERVER.md](WALNUT-SERVER.md) | walnut.nanobyte.dev's containers, and why concurrent uploads, publishes and ccache writes can't break anything |
 | [release/ALPHA.md](release/ALPHA.md) | Walnut 0.1-alpha, the first public release: plan, milestones M0-M9, the review's blockers, cuts, verification |
 | [release/TESTING-0.1.md](release/TESTING-0.1.md) | Testing the nightlies before 0.1.0: feedback from the PS3 and what was done about each |
 | [INSTALL.md](INSTALL.md) | Installing Walnut on a PS3 for players: the risks, what the console needs first (CFW, OtherOS++, webMAN's fan setting, an XMB backup), the internal disk image or a USB disk, the first-boot wizard, updates, returning to GameOS, recovery and uninstalling |
+| [DEV-SETUP.md](DEV-SETUP.md) | Connecting a PC to a PS3 for development, by hand: SSH, the key, the host key, passwordless sudo (what each grants and how to undo it), the optional walnut-dev package, tools/ps3 doctor |
 | [IMAGE-DIFF.md](IMAGE-DIFF.md) | A fresh image compared with the live PS3 (2026-10-16): what a reimage would lose |
 
 ## Games

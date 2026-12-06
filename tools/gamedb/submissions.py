@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """submissions.py list|show|accept|reject: testers' played sessions, sent as GitHub pull requests to
-nanobyte-dev/walnut-linux (`walnut-rate submit`, or the exported folder uploaded by hand), into gamedb, each one
+nanobyte-dev/walnut-linux (committed on a PC by tools/gamedb/rate fetch, or the exported folder uploaded in a web
+browser), into gamedb, each one
 reviewed and accepted or rejected by the maintainer first (docs/GAMEDB.md "How a game is tested", docs/games/SUITE.md
 "Played sessions"). Decided by the user, 2026-10-30: pull requests rather than a receiver of ours, an optional
 nickname for the credit, an accepted session counting like ours (catalog.py SUBMITTED_COUNTS).
@@ -262,12 +263,34 @@ def raw_route(top, path):
                         if private_repo.is_maintainer(top) else "there is no walnut-private"))
 
 
-def commit(folder, message):
+def status(top, path, private=False):
+    """`git status --porcelain` lines for path (relative to top): what git hasn't committed there, untracked files
+    included; private: walnut-private's view (main's ignore lines apply to it too, hence the ignored ones listed)"""
+    cmd = (private_repo.private_git_cmd(top) + ["-C", str(top)] if private else ["git", "-C", str(top)])
+    cmd += ["status", "--porcelain", "--untracked-files=all"] + (["--ignored=matching"] if private else [])
+    r = subprocess.run(cmd + ["--", ":(literal)" + str(path)], capture_output=True, text=True, check=True)
+    return r.stdout.splitlines()
+
+
+def uncommitted(folder):
+    """what git hasn't committed of an imported session folder: main's view, and walnut-private's of raw/ where it
+    keeps raw/ (an accept that stopped between the import and the commit leaves the folder like this)"""
+    top = Path(subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True,
+                              text=True, check=True).stdout.strip())
+    path = folder.resolve().relative_to(top.resolve())
+    out = status(top, path)
+    if (folder / "raw").is_dir() and raw_route(top, path) == "private":
+        out += status(top, path / "raw", private=True)
+    return out
+
+
+def commit(folder, message, with_paths=()):
     """the session folder (only it) committed in the git repository that holds it; the commit's short id.
     Where the main repository ignores raw/ (walnut-private tracks it), raw/ is committed there first, explicitly:
     `git add` of the folder would skip it silently and leave it in neither repository. Where there is nowhere safe
     for raw/ (a contributor clone, a clone without walnut-private after the switch), it refuses before anything
-    is committed."""
+    is committed. with_paths: other paths (the game's index.md, when the import published a draft) committed with it,
+    each only when it differs from HEAD (accept passes index.md only when it was clean before the import)."""
     top = Path(subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True,
                               text=True, check=True).stdout.strip())
     path = str(folder.resolve().relative_to(top.resolve()))
@@ -285,8 +308,13 @@ def commit(folder, message):
         subprocess.run(pg + ["commit", "-q", "-m", message, "--", raw], check=True)
         extra = " (raw/ in walnut-private as %s)" % subprocess.run(
             pg + ["rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    subprocess.run(["git", "-C", str(top), "add", "--", lit], check=True)
-    subprocess.run(["git", "-C", str(top), "commit", "-q", "-m", message, "--", lit], check=True)
+    paths = [lit]
+    for x in with_paths:
+        x = ":(literal)" + str(Path(x).resolve().relative_to(top.resolve()))
+        if subprocess.run(["git", "-C", str(top), "diff", "--quiet", "HEAD", "--", x]).returncode == 1:
+            paths.append(x)
+    subprocess.run(["git", "-C", str(top), "add", "--", *paths], check=True)
+    subprocess.run(["git", "-C", str(top), "commit", "-q", "-m", message, "--", *paths], check=True)
     return subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
                           check=True).stdout.strip() + extra
 
@@ -322,20 +350,30 @@ def cmd_accept(a):
         if route not in ("main", "private"):
             raise SystemExit("!! accept stores the session's raw/ evidence, and %s. Nothing was imported; accept on "
                              "the maintainer's clone." % route)
+    index = content / info["game"] / "index.md"
     if folder:              # accepted before, the comment and close left for later
+        left = uncommitted(folder)
+        if left:
+            raise SystemExit("!! #%d is imported in %s, but not committed (an accept stopped before its commit):\n  %s\n"
+                             "Commit that folder (with index.md if the import published the page), or delete it and "
+                             "run accept again. Nothing commented or closed." % (a.pr, rel(folder), "\n  ".join(left[:10])))
         print("#%d is imported already: %s" % (a.pr, rel(folder)))
     else:
+        if top and status(top, index.resolve().relative_to(top.resolve())):
+            raise SystemExit("!! %s has changes not committed: the import may publish the game's page there, and its "
+                             "commit would take them along. Commit them or set them aside, then accept again; nothing "
+                             "imported." % rel(index))
         ir = import_run_module()
         try:
-            ir.import_run(run, info["game"], content, launcher=a.launcher, session=a.session, tester=nick,
-                          source="submitted", submission=ref)
+            published = ir.import_run(run, info["game"], content, launcher=a.launcher, session=a.session, tester=nick,
+                                      source="submitted", submission=ref)
         except ir.Refused as e:
             raise SystemExit("!! %s" % e)
         folder = session_folder(content, info["game"], ref)
         if not folder:
             raise SystemExit("!! the imported session folder isn't to be found under %s" % content)
         short = commit(folder, "GameDB: %s session %s from a tester's pull request (%s#%d), credited to %s"
-                       % (info["game"], folder.name, repo(), a.pr, who))
+                       % (info["game"], folder.name, repo(), a.pr, who), with_paths=[index] if published else [])
         print("accepted #%d: %s, credited to %s, committed as %s" % (a.pr, rel(folder), who, short))
     body = ("Thank you! This session is in Walnut's GameDB now: %s, session %s, credited to %s. It shows on "
             "https://walnut.nanobyte.dev/gamedb/ after the site's next update.\n\n"

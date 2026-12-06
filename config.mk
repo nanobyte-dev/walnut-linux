@@ -38,7 +38,9 @@ SOURCE_DATE_EPOCH   := 1791849600
 -include $(dir $(lastword $(MAKEFILE_LIST)))config.local.mk
 
 # --- Network / netboot --------------------------------------------------------
-# The PS3 running Linux, and the user the PC's tools log in as there (make deploy, bench, usb-root)
+# The PS3 running Linux, and the user the PC's tools log in as there (make deploy, bench, usb-root,
+# tools/ps3); a dev image (make rootfs PROFILE=dev) makes that user, so it is the one user name
+# everywhere (docs/DEV-SETUP.md)
 PS3_IP              ?=
 PS3_USER            ?=
 # The SSH key for that user (private key; the image authorizes SSH_PUBKEY in the dev profile)

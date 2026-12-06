@@ -306,8 +306,24 @@ run = ["python3", "tools/test_leak_check.py"]
 
 [[suite]]
 name = "image-check"
-what = "tools/image-check.py on fabricated rootfs tars"
+what = "tools/image-check.py on fabricated rootfs tars (nothing in /home; every account locked, no second root, no login account; /etc/sudoers and sudoers.d exactly as their packages ship them, no passwordless rule in /etc/sudoers; no authorized_keys; nothing licensed) and system/image/customize.sh's two profiles with stand-in chroot and install"
 run = ["python3", "-I", "tools/test_image_check.py"]
+
+[[suite]]
+name = "doctor"
+what = "tools/doctor.py (make doctor) with every probe stood in for: one FAIL line with its fix per problem, a contributor's clone passes and is never asked about private paths"
+run = ["python3", "-I", "tools/test_doctor.py"]
+
+[[suite]]
+name = "ps3-doctor"
+what = "tools/ps3 doctor with a stand-in ssh: the lease, the settings, SSH, the host key, the key login, passwordless sudo and Walnut's version in order, each failure with its fix and DEV-SETUP.md's section"
+run = ["bash", "tools/test_ps3_doctor.sh"]
+needs_cmd = ["make"]
+
+[[suite]]
+name = "deploy"
+what = "tools/deploy.sh with a stand-in ssh running its PS3 script here: the default upgrade, ONLY=1 (the named packages only), DRY_RUN, and the refusals before apt (bench session, lease, bad ONLY, names that aren't package names)"
+run = ["bash", "tools/test_deploy.sh"]
 
 [[suite]]
 name = "ps3-sudoers"
@@ -414,6 +430,11 @@ what = "tools/gamedb/test_schema.py: each gamedb/schemas kind's good and bad fix
 run = ["python3", "-I", "tools/gamedb/test_schema.py"]
 
 [[suite]]
+name = "gamedb-authoring"
+what = "tools/gamedb/test_authoring.py: the author questionnaire (each kind's required fields asked, the files it writes pass check.py, schema.py and submission_check.py, the checks' problems asked again), tomlwrite.py, the session form with form = \"pc\", and import-run.py publishing a draft on its first played session"
+run = ["python3", "-I", "tools/gamedb/test_authoring.py"]
+
+[[suite]]
 name = "patch-register"
 what = "tools/gamedb/patches.py: the patch register (gamedb/patches) against the series, the suites and the batches"
 run = ["python3", "-I", "tools/gamedb/patches.py"]
@@ -436,9 +457,14 @@ run = ["python3", "-I", "packages/walnut/apps/walnut-games/tests/test_walnut_dat
 
 [[suite]]
 name = "walnut-rate"
-what = "its root helper's refusals and protocol, ps3-bench.sh's helper mode with a fake sudo, the clean-system check and the watch on made-up process lists and windows, the export's scrub and an export -> import-run.py round trip, the submission check's refusals and a submit -> pull request -> submissions.py show/accept round trip with gh stubbed"
+what = "its root helper's refusals and protocol, ps3-bench.sh's helper mode with a fake sudo, the clean-system check and the watch on made-up process lists and windows, check GAME and play --from-pc (refusals and the summary on the TV, the form without a terminal, the wait for the SSH login), the export's scrub and browser steps, an export -> import-run.py round trip, the submission check's refusals and an exported folder -> pull request -> submissions.py show/accept round trip with the maintainer's gh stubbed, fresh-home/'s saved logins blanked and console history left out, the checker's .git* and credential refusals, accept and index.md (refused while dirty, committed only when published, no close after a failed commit)"
 run = ["python3", "-I", "packages/walnut/apps/walnut-rate/tests/test_walnut_rate.py"]
 ci_skip = { "walnut-rate:unittest" = "skips the tests that need a gamedb session's LFS objects" }
+
+[[suite]]
+name = "gamedb-rate"
+what = "tools/gamedb/rate through a fake ssh and PS3: start (the check's findings on the PC, systemd-run --user with DISPLAY and XAUTHORITY; refused before any login: someone else's lease, an open master connection, a bad host or game, no recorded host key), fetch (no login without a yes, a nickname with quotes and $( arriving intact, the PC's and the PS3's names kept out, a branch adding only the folder with the noreply author, the tester's checkout untouched, never a push, the form on the PC through a mocked tools/gamedb/author, the push line for any fork remote), and the fetched tar stream refused when it holds links, devices, ../, a second session or too much, the identity fixed and read back whatever git's settings or the environment say, ssh forwarding nothing and trusting only build/ps3_known_hosts, the PS3's escape sequences written out, no empty folders made, the PC scrub again after the form, the session commit never signed (commit.gpgsign=true in the tester's settings)"
+run = ["python3", "-I", "tools/gamedb/test_rate.py"]
 
 [[suite]]
 name = "ps3disk-guard"
@@ -512,3 +538,13 @@ run = ["python3", "-I", "tools/hooks/test_pre_push.py"]
 name = "private-paths"
 what = "tools/private_paths.py against git filter-repo, the commit check in both modes, the setup lists (tools/private_repo.py) against the drops, public-scan --range (tools/test_private_paths.py)"
 run = ["python3", "-I", "tools/test_private_paths.py"]
+
+[[suite]]
+name = "secrets"
+what = "tools/secret.sh's order (a value, a mode-600 file, WALNUT_SECRET_CMD without a shell, a prompt on a terminal only), licensed-auth.sh's exit 3 without asking, ccache-remote.sh giving the login to the relay only, config-get.sh without a shell (tools/test_secrets.py)"
+run = ["python3", "-I", "tools/test_secrets.py"]
+
+[[suite]]
+name = "bench-batch"
+what = "bench/harness/batch.sh against stand-ins: a failed run goes on, a run over its hard limit, a thermal alert, a graph exception or a signal stops the batch; the plan check, the summary, the desktop and the end screen (bench/tests/batch-test.sh)"
+run = ["bash", "bench/tests/batch-test.sh"]

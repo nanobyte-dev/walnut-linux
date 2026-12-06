@@ -1,6 +1,6 @@
 #!/bin/bash
 # Xorg (modesetting + glamor) on ps3rsx with our Mesa, running one client.
-# Usage (as tibi, over SSH): rsx-x.sh [seconds] [client args...]   default: 30 glxgears -info
+# Usage (as the desktop user, over SSH): rsx-x.sh [seconds] [client args...]   default: 30 glxgears -info
 # Runs Xorg as root with RSX_X_ENV (the setuid wrapper would drop the environment).
 # Log: /var/log/Xorg.1.log; client output on stdout. RSX_X_ENV="VAR=value ..." adds environment.
 secs=${1:-30}; shift

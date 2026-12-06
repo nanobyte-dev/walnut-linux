@@ -4,13 +4,19 @@
 # build/debs/* (kernels, RSX driver, Mesa, games, SPU tools: make packages) or WALNUT_SUITE. Takes a
 # minute or two, so a config change doesn't reinstall the Debian packages. Runs as root in the
 # builder container. Inputs (env): ROOTFS_CUSTOMIZE SOURCE_DATE_EPOCH BOOT_ROOT_ARGS
-# BOOT_EXTRA_ARGS WALNUT_SUITE WALNUT_APT WALNUT_KEYRING OWNER
+# BOOT_EXTRA_ARGS WALNUT_SUITE WALNUT_APT WALNUT_KEYRING OWNER PROFILE (dev or public), and for the dev
+# profile PS3_USER (the developer's user on the PS3, from config.local.mk)
 # Output: build/rootfs/debian-ppc64.tar, byte-for-byte the same from the same inputs
 set -euo pipefail
 {
 
 OUT=build/rootfs
 PROFILE="${PROFILE:-dev}"
+# The dev profile's user: checked before the long work (customize.sh checks it again where it uses it)
+if [ "$PROFILE" != "public" ] && ! LC_ALL=C bash -c '[[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]' - "${PS3_USER:-}"; then
+	echo "!! PS3_USER='${PS3_USER:-}' is not a user name: set PS3_USER in config.local.mk (the dev image's user), or build PROFILE=public"
+	exit 1
+fi
 R="$(mktemp -d /tmp/ps3root.XXXXXX)"
 trap 'umount "$R/proc" "$R/sys" 2>/dev/null || true; rm -rf --one-file-system "$R"' EXIT
 
@@ -45,7 +51,7 @@ PS3_EXTRA_ARGS="video=ps3fb:mode:133 $BOOT_EXTRA_ARGS"
 PS3_DEFAULT_FLAVOUR=release
 EOF
 	printf '%s\n' '# The user that gets the desktop on tty1 (ps3-desktop; empty: a normal login prompt)' \
-		'PS3_DESKTOP_USER=tibi' > "$R/etc/default/ps3-desktop"
+		"PS3_DESKTOP_USER=$PS3_USER" > "$R/etc/default/ps3-desktop"
 fi
 # DNS for apt while the packages go in (customize.sh points it at the kernel's DHCP afterwards)
 rm -f "$R/etc/resolv.conf" && cp /etc/resolv.conf "$R/etc/resolv.conf"
@@ -147,7 +153,7 @@ rm -rf "$R"/var/lib/apt/lists/* && mkdir -p "$R/var/lib/apt/lists/partial"
 chroot "$R" ldconfig
 
 # The installation's own settings: hostname, user, SSH key, locale (system/image/customize.sh)
-PROFILE="$PROFILE" PUBKEY_FILE="$PWD/$OUT/authorized_keys" bash "$ROOTFS_CUSTOMIZE" "$R"
+PROFILE="$PROFILE" PS3_USER="${PS3_USER:-}" PUBKEY_FILE="$PWD/$OUT/authorized_keys" bash "$ROOTFS_CUSTOMIZE" "$R"
 
 umount "$R/proc" "$R/sys"
 # What mmdebstrap's cleanup removes for reproducibility; the chroot commands above write some of
@@ -165,7 +171,8 @@ tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --clamp-mtime --numeric-owner --on
 	--xattrs-exclude='security.selinux' \
 	-C "$R" -cf "$OUT/debian-ppc64.tar.tmp" .
 
-# The public image holds no dev account, no licensed content path and no licensed package
+# The public image holds no user account, home, key or unpackaged sudoers file, no licensed content path
+# and no licensed package (tools/image-check.py)
 if [ "$PROFILE" = "public" ]; then
 	python3 -I tools/image-check.py "$OUT/debian-ppc64.tar.tmp" || { rm -f "$OUT/debian-ppc64.tar.tmp"; echo "!! the public image failed tools/image-check.py"; exit 1; }
 fi

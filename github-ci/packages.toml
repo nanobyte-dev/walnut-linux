@@ -404,6 +404,12 @@ tier = "trusted"
 binaries = ["uqm"]
 relations = ["uqm-content"]
 
+[package.walnut-dev]
+dir = "packages/walnut/tools/walnut-dev"
+source = "walnut-dev"
+tier = "trusted"
+binaries = ["walnut-dev"]
+
 [package.walnut-games]
 dir = "packages/walnut/apps/walnut-games"
 source = "walnut-games"

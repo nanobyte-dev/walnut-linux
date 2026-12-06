@@ -1,5 +1,5 @@
 #!/bin/bash
-# Full test run after a fresh boot (run as tibi; uses sudo for the module). Logs to ~/suite.log
+# Full test run after a fresh boot (run as the desktop user; uses sudo for the module). Logs to ~/suite.log
 # on the NFS root, so a wedge or crash still leaves the record. Stops at the first failure.
 #   rsx-suite.sh [smoke|mesa|multi|all]   (default all)
 # RSX_SUITE_BIN=DIR runs rsxdrm-smoke from DIR (a test build of it) instead of the package's.

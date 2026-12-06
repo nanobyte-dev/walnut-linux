@@ -87,6 +87,7 @@ def template(d, hints):
         "# REVIEW.md for %s: answer every line (rules 2.0); a \"?\" left is unanswered and import-run.py refuses it." % d.name,
         "# Judge by looking at shots-vs-pc.png and review-text.png, never by pixel metrics. \"pc\": the PC reference",
         "# shows it too (upstream's); \"ps3\": PS3/Walnut only. \"where\": the screen or the moment, short.",
+        "# What each answer costs and when to accept the session: docs/GAMEDB-REVIEW.md.",
     ] + (["# The first rows of the sheet (\"Player's shot\", %d) are what the player marked during play, e.g. a glitch: "
           "look at those first, and name what they show." % hints["marks"]] if hints.get("marks") else []) + [
         "verdict: ?",

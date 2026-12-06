@@ -22,7 +22,9 @@ Bug reports and game reports are help too: use the issue templates. Questions an
 **Docs, tools and packaging.** Fork the repository, make your change on a branch of your fork, and open a
 pull request against `main`. Run `make hooks` once after cloning (see below). The packaging workflow is in
 [docs/PACKAGING.md](docs/PACKAGING.md), and [docs/README.md](docs/README.md) indexes the rest of the docs.
-Small pull requests get reviewed faster than large ones.
+Small pull requests get reviewed faster than large ones. To add a game to GameDB without writing its TOML
+by hand, run `tools/gamedb/author new` and answer its questions; `tools/gamedb/author --help` has the whole
+walkthrough.
 
 **Kernel, driver and Mesa.** Open an issue first and describe what you want to change and why. A change
 that is correct on paper can still wedge the GPU or corrupt a disk, so we agree on the approach before you
@@ -81,6 +83,17 @@ contributor's clone does not hold the maintainer's private lists, so the check s
 and prints a notice that it did; the maintainer checks the rest before your change reaches `main`. Never bypass
 the hooks with `--no-verify`: if one fails, the message says what to fix, and if you think it is wrong, open
 an issue.
+
+Then run `make doctor`. It checks that this PC has what the build and the tools need (Python 3.13 or newer,
+Docker and the right to use it, qemu-user for ppc64 programs, Git LFS and its files, free disk space, the
+hooks, `config.local.mk`) and prints one line per problem with the command that fixes it. If `make` stops
+before it gets there, run `python3 tools/doctor.py`. To try your changes on a PS3, set the console up with
+[docs/DEV-SETUP.md](docs/DEV-SETUP.md); `tools/ps3 doctor` checks the connection.
+
+Nothing a contributor runs needs a secret: building, the host tests, deploying to your own PS3 and pull
+requests all work without any login or key. The secrets (the archive key, the licensed suite's and the
+shared ccache's logins) are for publishing and the server, which the maintainer runs; `tools/secret.sh`
+says where they come from.
 
 ## More
 

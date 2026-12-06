@@ -1,6 +1,6 @@
 #!/bin/bash
 # perf-post.sh RUN_DIR...: the text out of a PERF=1 run's perf.data (docs/PROFILING.md), on the PS3
-# as tibi after the run (run.sh does it when PERF=1; by hand for older runs). perf runs as root
+# as the desktop user after the run (run.sh does it when PERF=1; by hand for older runs). perf runs as root
 # (sudo -n: kernel and ps3rsx symbols from /proc/kallsyms; -f: the file is ours), at nice 19.
 # Writes into each run directory:
 #   perf-report.txt    perf report --no-children --sort dso,sym of the game process (all its threads)

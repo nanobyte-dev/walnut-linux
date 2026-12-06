@@ -1,4 +1,7 @@
 #!/bin/bash
+# Quick start (docs/AB-TESTING.md):  make mesa-deb
+#   tools/rsx-ab/mesa-arms-prep.sh build/debs/mesa
+#   tar -C build/tmp/rsx-ab -c mesa | tools/ps3 ssh 'tar -C /var/tmp/rsx-ab -x'
 # mesa-arms-prep.sh B_DEBS [A_DEBS]: the Mesa arms of a same-boot Mesa A/B (abba-batch.sh with MESA_AB=1,
 # mesa-arm.sh on the PS3), made on the PC: two Mesa builds side by side, each in its own directory, chosen
 # per run through LD_LIBRARY_PATH, LIBGL_DRIVERS_PATH and GBM_BACKENDS_PATH as the fix ladder's rungs are
@@ -10,7 +13,7 @@
 # Writes build/tmp/rsx-ab/mesa/{A,B}/{lib,dri} (lib: libgallium-<version>.so, libEGL_mesa, libGLX_mesa, libgbm,
 # gbm/; dri: the driver stub and its links) and mesa-arms.txt (arm, version, libgallium's sha256 prefix), then
 # copy the directory to the PS3 with tar or rsync -a (scp -r turns the dri/ symlinks into files, and the PS3 then refuses the arms):
-#   tar -C build/tmp/rsx-ab -c mesa | ssh PS3 'tar -C /var/tmp/rsx-ab -x'
+#   tar -C build/tmp/rsx-ab -c mesa | tools/ps3 ssh 'tar -C /var/tmp/rsx-ab -x'
 # libgallium's file name carries the package version, and libGLX_mesa, libEGL_mesa and libgbm need exactly that
 # name (the driver stub, dri/libdril_dri.so, finds libgallium's symbols in the process): an arm is only whole when
 # it is used with its own lib/ in front, and with its own dri/ and gbm/, so no file of the other build is used;
@@ -18,7 +21,7 @@
 # libgallium than the one in its lib/ (debs of two builds mixed).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: $0 B_DEBS [A_DEBS]" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: $0 B_DEBS [A_DEBS] (this script's header and docs/AB-TESTING.md explain it)" >&2; exit 2; }
 O=${MESA_ARMS_OUT:-build/tmp/rsx-ab/mesa}
 PKGS="mesa-libgallium libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libgbm1"
 W=$(mktemp -d build/tmp/rsx-ab-mesaprep.XXXXXX)

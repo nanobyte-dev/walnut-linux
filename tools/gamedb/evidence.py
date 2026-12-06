@@ -60,6 +60,57 @@ LAN_RE = re.compile(r"(?<![\d.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,
                     r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![\d.])")
 HOME_RE = re.compile(r"/home/([A-Za-z0-9._-]+)")
 
+# fresh-home/: the game's own settings files, as the session left them. A few games keep an online account's login
+# there, or a password; fresh_scrub blanks those values (FRESH_BLANK, and FRESH_BLANK_IN for one file's keys) and
+# leaves out whole the files that can hold anything typed (a console's history) or a world's logins (FRESH_DROP_RE).
+# Paths are below fresh-home/; the harness may write a folder's / as % (.config%supertuxkart/...).
+FRESH_DROP_RE = re.compile(r"(?:\A|[/%])(?:\.quakespasm[/%](?:[^/%]+[/%])*history\.txt"
+                           r"|\.(?:minetest|luanti)[/%]worlds[/%][^/%]+[/%]auth\.txt)\Z")
+FRESH_BLANK = (
+    # SuperTuxKart's players.xml: the online account's saved login, its name and its number
+    (re.compile(r'\b(saved-token|last-online-name)="[^"]*"'), r'\1=""'),
+    (re.compile(r'\bsaved-user="[^"]*"'), 'saved-user="0"'),
+    # SuperTuxKart's server_config.xml: a private server's password
+    (re.compile(r'(<private-server-password\s+value=)"[^"]*"'), r'\1""'),
+    # BZFlag's config.cfg: the password, and the callsign (an account's name on the list server)
+    (re.compile(r'(?m)^([ \t]*#?[ \t]*set[ \t]+password)(?:[ \t].*)?$'), r'\1 ""'),
+    (re.compile(r'(?m)^([ \t]*#?[ \t]*set[ \t]+callsign)(?:[ \t].*)?$'), r'\1 player'),
+    # Quake engines' config.cfg: the player's name
+    (re.compile(r'(?m)^([ \t]*(?:seta[ \t]+)?_cl_name[ \t]+)"[^"\n]*"'), r'\1"player"'),
+)
+FRESH_BLANK_IN = (
+    # Luanti's minetest.conf: the name it logs in to servers with
+    (re.compile(r"(?:\A|[/%])(?:minetest|luanti)\.conf\Z"), re.compile(r"(?m)^([ \t]*name[ \t]*=).*$"), r"\1"),
+)
+# what fresh_scrub blanks, found with a value: the submission check refuses it (the scrub missed it)
+CREDENTIALS = (("a saved login token", re.compile(r'\bsaved-token="([^"]+)"')),
+               ("a saved online name", re.compile(r'\blast-online-name="([^"]+)"')),
+               ("a server password", re.compile(r'<private-server-password\s+value="([^"]+)"')),
+               ("a password", re.compile(r'(?m)^[ \t]*#?[ \t]*set[ \t]+password[ \t]+(?!""[ \t]*$)(\S.*)$')))
+
+
+def fresh_scrub(rel, text):
+    """a fresh-home/ file's text (rel: its path below fresh-home/) with an online account's login and passwords
+    blanked; None for a file that is left out whole"""
+    if FRESH_DROP_RE.search(rel):
+        return None
+    for r, repl in FRESH_BLANK:
+        text = r.sub(repl, text)
+    for path, r, repl in FRESH_BLANK_IN:
+        if path.search(rel):
+            text = r.sub(repl, text)
+    return text
+
+
+def credentials(text):
+    """[(what, the match)] of the logins and passwords fresh_scrub blanks, found with a value in text"""
+    out = []
+    for what, r in CREDENTIALS:
+        m = r.search(text)
+        if m:
+            out.append((what, m[0][:80]))
+    return out
+
 
 def shot_name(p):
     """the file of a shot in shots/: a timed point (int seconds) or a player's mark (float, seconds)"""

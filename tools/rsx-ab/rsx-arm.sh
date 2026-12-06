@@ -1,6 +1,6 @@
 #!/bin/bash
 # rsx-arm.sh: switches the PS3 between ps3rsx builds within one boot, for same-boot A/B runs (run as
-# tibi on the PS3; uses sudo). The modules come from arms-prep.sh on the PC, copied to
+# the desktop user on the PS3; uses sudo). The modules come from arms-prep.sh on the PC, copied to
 # /var/tmp/rsx-ab/arms/{A,B,C,D}/ps3rsx.ko with arms.txt.
 #   rsx-arm.sh ARM [PARAM=VALUE...]   load arm A, B, C or D (C: the test-switch build, D: a candidate
 #                                     fix) with those module parameters, e.g. rsx-arm.sh C test_clear_off=1

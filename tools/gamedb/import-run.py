@@ -58,9 +58,15 @@ Design
   pc: also on the PC reference, ps3: PS3/Walnut only) and broken (none, or `<item> <pc|ps3>: <what>`),
   plus optional `check: <item> yes|partly|no|na` lines. A question left unanswered ("?") is refused, so
   is an answer that can't be read, and `verdict: wrong` without a defect.
-- A tester's session (tools/gamedb/submissions.py accept, the pull request `walnut-rate submit` opened): result.toml gets
+- A tester's session (tools/gamedb/submissions.py accept, a tester's pull request, from `tools/gamedb/rate fetch` or a browser upload): result.toml gets
   `source = "submitted"` and `tester = "<nickname>"` (none: anonymous, the site says "a tester"), from
   raw/import.toml's source and tester, so reimport.py keeps them; our own sessions have neither.
+- A draft game (index.md draft = true) whose first played session (kind "session") is imported is published:
+  its `draft = true` line is removed (status candidate or tried becomes tested), so its page goes public even when
+  the game is broken, the score and the verdict saying so. The page must pass check.py as a published game first
+  (summary, licence, homepage, tags, controller, build.toml, technical.md); if it doesn't, the draft stays, the
+  problems are printed, and the maintainer completes the page and removes the line by hand. reimport.py never does
+  this. The importer changes index.md: commit it with the session folder.
 - Refused: runs with interfered=1 (or TEMPLIMIT / thermal stop), capture runs without REVIEW.md.
 - No absolute path, host name or user name is written: the run is named by its directory name only.
 Importing the same run again rewrites its session folder; another run of the same day and kind gets
@@ -881,6 +887,47 @@ def derive(d, game, content, launcher=None, keep=None, rules=None, credit=None):
 SOURCES = ("submitted",)       # result.toml's source; none: one of our own sessions
 
 
+def played_sessions(sessions, besides=None):
+    """the session folders of a game's rating/sessions/ whose result.toml is a played session (kind = "session"),
+    except besides"""
+    out = []
+    for t in sorted(Path(sessions).iterdir()) if Path(sessions).is_dir() else []:
+        try:
+            if t != besides and tomllib.loads((t / "result.toml").read_text()).get("kind") == "session":
+                out.append(t)
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+    return out
+
+
+def publish_draft(content, game):
+    """a draft game's first played session is in: remove `draft = true` from its index.md (a status of candidate
+    or tried becomes tested), so the page goes public, even when the game is broken (the score says so). The page
+    must pass check.py as a published game first (its fields, build.toml, technical.md); when it doesn't, the
+    draft stays and the problems are returned. Whatever stops the check (an exception, ^C), index.md is put back as it
+    was. Returns (published, [problems]); (False, []) when it wasn't a draft"""
+    index = Path(content) / game / "index.md"
+    old = index.read_text()
+    m = re.match(r"\+\+\+\n(.*?)\n\+\+\+", old, re.S)
+    if not m or not re.search(r"(?m)^draft\s*=\s*true\s*(#.*)?$", m[1]):
+        return False, []
+    head = re.sub(r"(?m)^draft\s*=\s*true\s*(#.*)?\n?", "", m[1] + "\n").rstrip("\n")
+    head = re.sub(r'(?m)^(status\s*=\s*)"(?:candidate|tried)"', r'\1"tested"', head)
+    found = None
+    try:
+        index.write_text("+++\n" + head + "\n+++" + old[m.end():])
+        try:
+            found = check.check_game(index.parent, check.licensed(REPO), REPO, check.context(REPO, content))
+        except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
+            found = ["the page could not be checked as a published game (%s)" % e]
+    finally:
+        if found != []:            # refused, or stopped before the check said yes
+            index.write_text(old)
+    if found:
+        return False, found
+    return True, []
+
+
 def credit_keys(credit):
     """result.toml's source and tester of a tester's session ({} for ours); tester left out when anonymous"""
     c = credit or {}
@@ -931,7 +978,8 @@ def import_run(run, game, content, dry=False, launcher=None, keep=None, rules=No
     (its gallery moved into shots/): a record derived by an older importer, whose derivation is gone
     (raw/import.toml frozen = true; reimport.py leaves it). source = "submitted", tester (the nickname, "" for
     anonymous) and submission (the pull request: "nanobyte-dev/walnut-linux#N submissions/<game>/<id>"): a tester's
-    session (tools/gamedb/submissions.py accept)"""
+    session (tools/gamedb/submissions.py accept). Returns True when the import published the game's draft page
+    (its index.md changed: commit it with the session), else False"""
     d = Path(run)
     credit_keys({"source": source, "tester": tester})     # refuses a bad one before anything is written
     b = report.kv(d / "bench.txt")
@@ -952,6 +1000,7 @@ def import_run(run, game, content, dry=False, launcher=None, keep=None, rules=No
     opts = {"run": d.name, "game": game, "launcher": launcher, "shots": list(keep) if keep else None,
             "rules": str(rules) if rules else None, "frozen": True if keep_record else None,
             "source": source, "tester": tester if source else None, "submission": submission}
+    first_played = kind == "session" and not played_sessions(sessions, tdir)
     with tempfile.TemporaryDirectory(prefix="gamedb-import-") as tmp:
         stage = Path(tmp) / tdir.name
         errs = evidence.collect(d, stage, opts)
@@ -972,11 +1021,21 @@ def import_run(run, game, content, dry=False, launcher=None, keep=None, rules=No
         print("%s -> %s" % (line.split(" ", 1)[0], tdir.relative_to(REPO) if tdir.is_relative_to(REPO) else tdir.name)
               + "  " + line.split(" ", 1)[1])
         if dry:
-            return
+            return False
         if tdir.exists():
             shutil.rmtree(tdir)
         tdir.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(stage, tdir)
+    done = False
+    if first_played:
+        done, why = publish_draft(content, game)
+        if done:
+            print("%s: the first played session is in, so its page is published (`draft = true` removed from "
+                  "%s/index.md): commit index.md with the session folder" % (game, Path(content) / game))
+        elif why:
+            print("%s: the first played session is in, but the page stays a draft until check.py passes it as a "
+                  "published game; then delete its `draft = true` line:\n  - %s" % (game, "\n  - ".join(why)))
+    return done
 
 
 def main():

@@ -1,0 +1,28 @@
+Source: walnut-dev
+Section: devel
+Priority: optional
+Maintainer: Walnut <admin@nanobyte.dev>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: walnut-dev
+Architecture: all
+# what the PS3 side of the tools runs (most of it is in the image already; this keeps it there):
+# ps3-gpu-tools: ps3-bench.sh, the stall recorder and the interference detector the bench harness starts;
+# linux-perf: PERF=1 profiles; gdb: a failed run's core (DUMPON=1); zstd: that core compressed (else xz);
+# strace: tracing a game by hand; rsync: tools/ps3 rsync and copying an A/B's Mesa arms with their links;
+# evemu-tools: the recipes' scripted input; x11-apps: xwd, the screenshots; x11-utils: xprop and xwininfo,
+# the game's window; x11-xserver-utils: xset; xinput: game mode's checks of the input devices
+Depends: ${misc:Depends}, ps3-gpu-tools, linux-perf, gdb, zstd, strace, rsync, evemu-tools, x11-apps,
+ x11-utils, x11-xserver-utils, xinput
+Description: tools for developing Walnut on the PS3 (optional)
+ The programs that Walnut's bench harness and the PC-side development tools
+ run on the PS3: the profiler, the debugger, the screenshot and window tools,
+ scripted input, and rsync for copying test builds. Playing or rating games
+ needs none of it.
+ .
+ It installs programs only and changes no settings: no SSH key, no sudo rule,
+ no service. Setting up SSH logins and passwordless sudo for development is
+ done by hand, as Walnut's docs/DEV-SETUP.md explains, so that each step is a
+ choice made knowingly.

@@ -9,12 +9,101 @@
 #   ps3 check                                for scripts: exit 0 if free or ours ($PS3_LEASE), else 1 and who holds it
 #   ps3 ssh|scp|rsync ARGS...                the ways in: check first, then ssh (to the PS3: ARGS is the command), scp or rsync
 #                                            with the project's options (tools/lib/ps3.sh); the Makefile's PS3_SSH is `tools/ps3 ssh`
+#   ps3 doctor                               checks the connection step by step, each failure with its fix and the
+#                                            step of docs/DEV-SETUP.md: the lease, the settings, SSH answering, the
+#                                            host key in build/ps3_known_hosts, a login with the key, passwordless
+#                                            sudo, Walnut's version. One login; exit 0 when all is well, else 1
 # Staleness is by expiry only, never by a pid (an agent's shell pid is short-lived): a lease past its
 # expiry is stale, `renew` extends it. --owner LABEL (or $PS3_OWNER, default the user name) says who holds it.
 # The lease is ${XDG_RUNTIME_DIR:-/run/user/UID}/walnut-ps3.lease (key=value lines); changes are made
 # under flock on walnut-ps3.lk, so two `lock` calls can't both win. An expired lease is taken over.
 set -eu
-case ${1:-} in ssh|scp|rsync) k=$1; shift; . "$(dirname "$0")/lib/ps3.sh"; "ps3_$k" "$@"; exit ;; esac
+
+# ps3 doctor (above). Runs before the lock below: its ssh runs `ps3 check` again, which takes that lock.
+doctor() {
+	local here guide kh ip key out rc login copy bad=0
+	here=$(cd "$(dirname "$0")" && pwd)
+	guide=docs/DEV-SETUP.md kh=build/ps3_known_hosts
+	pass() { echo "ok   $1"; }
+	fail() {	# fail WHAT FIX ANCHOR: the problem, what to do (commands run from the repository's top directory), the guide's step
+		echo "FAIL $1"; echo "     $2"; echo "     The guide: $guide#$3"; bad=1
+	}
+	if "$here/ps3" check 2>/dev/null; then pass "the lease: free, or yours"
+	else "$here/ps3" status | sed 's/^/     /'
+		fail "the lease: someone else is using the PS3" "Wait until they're done (tools/ps3 status); never take it over." "check-the-connection"
+		return 1
+	fi
+	if [ -z "${PS3_IP:-}" ] || [ -z "${PS3_USER:-}" ] || [ -z "${PS3_SSH_KEY:-}" ]; then
+		{ read -r PS3_IP; read -r PS3_USER; read -r PS3_SSH_KEY; } < <("$here/config-get.sh" PS3_IP PS3_USER PS3_SSH_KEY) || true
+	fi
+	if [ -z "${PS3_IP:-}" ] || [ -z "${PS3_USER:-}" ]; then
+		fail "the settings: PS3_IP or PS3_USER is empty" \
+			"cp config.local.mk.example config.local.mk, then set PS3_IP (the PS3's address) and PS3_USER (your user on it)." "before-you-start"
+		return 1
+	fi
+	ip=$PS3_IP key=${PS3_SSH_KEY:-$HOME/.ssh/id_ps3}
+	export PS3_IP PS3_USER PS3_SSH_KEY=$key
+	# the commands the fixes give, done by hand: they trust only $kh (a key in the system-wide known_hosts would
+	# let ssh log in without recording one) and forward nothing of this PC's (agent, X display, ports)
+	login="ssh -a -x -o ClearAllForwardings=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=$kh -i $key $PS3_USER@$ip true"
+	copy="ssh-copy-id -i $key.pub -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=$kh $PS3_USER@$ip"
+	pass "the settings: $PS3_USER@$ip, key $key"
+	if [ -z "$(ssh-keyscan -T 5 "$ip" 2>/dev/null)" ]; then
+		fail "SSH: nothing answers at $ip, port 22" \
+			"Is the PS3 on, in Walnut, at that address (on the PS3: hostname -I)? Then turn SSH on there: sudo systemctl enable --now ssh" "turn-on-ssh"
+		return 1
+	fi
+	pass "SSH answers at $ip"
+	if ! ssh-keygen -F "$ip" -f "$here/../$kh" >/dev/null 2>&1; then
+		fail "the host key: $kh has no key for $ip" \
+			"On the PS3, ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub shows its fingerprint. Log in once by hand and answer yes only if ssh shows the same one: $login" "the-host-key"
+		return 1
+	fi
+	pass "the host key: in $kh"
+	# one login for the rest, a fixed script (nothing from the PC is put into it)
+	. "$here/lib/ps3.sh"
+	rc=0
+	out=$(PS3_TIMEOUT=${PS3_TIMEOUT:-60} ps3_ssh 'echo login=yes
+		if sudo -n true 2>/dev/null; then echo sudo=yes; else echo sudo=no; fi
+		[ ! -r /etc/os-release ] || . /etc/os-release
+		echo "id=${ID:-}"; echo "pretty=${PRETTY_NAME:-}"
+		echo "image=$(sed -n "s/^BUILD_ID=//p" /etc/walnut-image 2>/dev/null)"
+		echo "system=$(dpkg-query -W -f="\${Version}" ps3-system 2>/dev/null)"' 2>&1) || rc=$?
+	v() { printf '%s\n' "$out" | sed -n "s/^$1=//p" | head -1; }
+	if [ "$(v login)" != yes ]; then
+		if [ ! -f "$key" ]; then
+			fail "the login: there is no SSH key at $key" \
+				"Make one, then copy it to the PS3: ssh-keygen -t ed25519 -f $key; $copy" "ssh-key"
+		elif printf '%s' "$out" | grep -q -e 'Host key verification failed' -e 'IDENTIFICATION HAS CHANGED'; then
+			fail "the login: the PS3's host key is not the one in $kh (a reinstall makes a new one)" \
+				"On the PS3, ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub shows the new key's fingerprint. Forget the old one (ssh-keygen -R $ip -f $kh), then log in once by hand and answer yes only if ssh shows the same fingerprint: $login" "the-host-key"
+		elif printf '%s' "$out" | grep -q 'Permission denied'; then
+			fail "the login: the PS3 doesn't accept the key $key for $PS3_USER" \
+				"Copy it there (asks for $PS3_USER's password once): $copy" "ssh-key"
+		else
+			fail "the login failed (exit $rc): $(printf '%s\n' "$out" | grep -v '^$' | tail -1)" \
+				"Try it by hand to see the whole message: tools/ps3 ssh true" "ssh-key"
+		fi
+		return 1
+	fi
+	pass "the login with the key, as $PS3_USER"
+	if [ "$(v sudo)" = yes ]; then pass "passwordless sudo"
+	else fail "passwordless sudo: sudo asks $PS3_USER for a password" \
+		"make deploy and the bench need it (playing and rating games never do); the guide shows how, and what it grants." "passwordless-sudo"
+	fi
+	if [ "$(v id)" = walnut ]; then
+		pass "the system: $(v pretty)$(v image | sed 's/^./, installed from &/')$(v system | sed 's/^./, ps3-system &/')"
+	else
+		fail "the system: the PS3 runs '$(v pretty)', not Walnut" \
+			"The tools expect Walnut; docs/INSTALL.md installs it." "before-you-start"
+	fi
+	[ $bad = 0 ] && echo "The PS3 is ready for the tools." && return 0
+	return 1
+}
+case ${1:-} in
+ssh|scp|rsync) k=$1; shift; . "$(dirname "$0")/lib/ps3.sh"; "ps3_$k" "$@"; exit ;;
+doctor) doctor; exit ;;
+esac
 dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 lease=$dir/walnut-ps3.lease
 mkdir -p "$dir"
@@ -79,5 +168,5 @@ status)
 	esac ;;
 check)
 	if [ $state = held ] && ! mine; then echo "!! the PS3 is in use: $(desc)" >&2; exit 1; fi ;;
-*) echo "usage: ps3 lock|renew|unlock|status|check (see the header)" >&2; exit 2 ;;
+*) echo "usage: ps3 lock|renew|unlock|status|check|doctor|ssh|scp|rsync (see the top of $0)" >&2; exit 2 ;;
 esac

@@ -339,7 +339,7 @@ Ratings come only from played sessions; benchmarks never rate (docs/GAMEDB.md).
   | File | What |
   |---|---|
   | `result.toml` | the record: the numbers, the versions, the game's data packages (`[data]`: `<pkg> = { version, edition, release }`, from the harness's `data:` lines; editions and releases as their `X-Walnut-*` fields say, else as gamedb's `games/<id>/data.txt` does, which `make bench-push` writes from build.toml: `tools/gamedb/build-info.py bench-data`; older runs have none), the picture verdict, the form's and the review's answers (data version 2), and `[shots] ps3`, the gallery: the pictures the site and the app show, as paths in the folder (`shots/ps3-60s.jpg`). Derived from the evidence below alone, so `tools/gamedb/reimport.py` derives it again without the run |
-  | `form.toml` | the player's answers as saved (the run's `session.toml`) |
+  | `form.toml` | the player's answers as saved (the run's `session.toml`); its `form` key says where they were given: `tk` (the PS3's window), `terminal` (the PS3's prompt), `pc` (`tools/gamedb/author session`, for a fetched session without one) or `chat` |
   | `review.md` | the reviewer's questionnaire as answered (the run's `REVIEW.md`, `tools/gamedb/review.py`) |
   | `shots/` | every screenshot of the session as JPEG, 800x450: `ps3-<s>s.jpg` the timed ones, `ps3-mark-<t>s.jpg` the player's own (Alt+F12, Select+Start); `pc/pc-<s>s.jpg` the PC reference the review sheet had (build/bench-ref) |
   | `raw/` | the harness's files a re-derivation reads, each scrubbed (home directories, MAC and LAN addresses, the console's and this PC's user and host names) and xz-compressed as `raw/<its path in the run>.xz`: `bench.txt`, `versions`, `hud/` (the frame times), `samples`, `result`, `temps`, `out.log`, `game.log`, `dmesg.log` (the run's part), `input.tsv`, `xruns.tsv`, `xruns.log`, the memory snapshots, `Xorg.0.log`, `shots/geometry.tsv`, `fresh-home/` (the game's settings as the session wrote them: text files up to 64 KB); `pc/` the reference's `bench.txt` and `versions`; `import.toml` the importer's inputs (the run's name, `--launcher`, `--shots`, `--rules`, what was left out; `frozen = true`: a record kept as an older importer derived it) |
@@ -606,6 +606,27 @@ scope and conclusions are text; their per-game tables are still kept by hand (*p
 with a link left behind. Each one is a page on the site, `research/<slug>/` (*now*, technical.json; its
 first `# ` heading the title). The census's driver part (docs/research/gl3-census/G-driver.md) and the emulator
 and platform research (EMULATORS, CLASSIC-MACOS, DARLING-PPC) stay in docs/research/.
+
+## Adding and reviewing entries
+
+Nobody has to write these files by hand. `tools/gamedb/author` asks questions and writes the TOML, then runs
+the real checks and asks again about whatever they refuse (it needs only Python 3.11 or newer; `--help` has the
+whole walkthrough):
+
+- `tools/gamedb/author new` writes a new game as a draft: `index.md`'s header, `build.toml`,
+  `rating/test.toml` and a `todo.toml` with its first item. It asks for the fields the schemas define, `?`
+  explains a field and lists its allowed values, and a long text can be typed in `$EDITOR`. A draft stays off
+  the site until its first played session is accepted (below). Then run `python3 -I tools/gamedb/check.py`.
+- `tools/gamedb/author todo GAME` appends one item to a backlog as text, so the file's comments stay.
+- `tools/gamedb/author session DIR` fills in `session.toml` for a fetched session folder that has none and
+  checks the folder as the pull request's check does (exit 0 passes, 1 problems listed, 2 usage); the form
+  records `form = "pc"`.
+
+A tester's session is reviewed and imported by the maintainer, never merged: [docs/GAMEDB-REVIEW.md](../docs/GAMEDB-REVIEW.md)
+says what to look at, when to accept or ask for another run, how the scores and medals come out, and how to
+take a session down again. `import-run.py` publishes a draft game when its first played session is imported
+(it removes `draft = true` once the page passes `check.py` as a published game). The tool and the tests are
+`tools/gamedb/authoring.py`, `tomlwrite.py` (a small TOML writer for nested tables) and `test_authoring.py`.
 
 ## Generated from here
 

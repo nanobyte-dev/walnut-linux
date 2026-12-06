@@ -1,8 +1,5 @@
 # PS3 Linux build. Settings are in config.mk; run `make help` for targets.
 include config.mk
-# the shared ccache's login (config.local.mk, or the CI secret) reaches tools/ccache-remote.sh through
-# the environment, never on a command line make prints
-export WALNUT_CCACHE_AUTH
 # Our source packages: every directory with a package.conf where tools/pkg-dir.sh looks (packages/<group>/
 # [<area>/]<name>/, a game's or engine's packages/<name>/ and licensed/<name>/ in gamedb/; docs/LAYOUT.md),
 # named by their directory alone (make <name>-deb, build/debs/<name>); two of one name stop make here.
@@ -49,6 +46,9 @@ ROOTFS_BASE_INPUTS := $(ROOTFS_PACKAGES) tools/build-rootfs.sh $(ROOTFS_VARS)
 	classicube-audio game-data gdp-index gdp-manifest licensed-data game-debs game-deploy gamedb-integration
 
 help:
+	@echo "Start here:"
+	@echo "  make doctor       check this PC: Python, Docker, qemu-user, Git LFS, free disk, the hooks,"
+	@echo "                    config.local.mk; each problem with its fix (tools/ps3 doctor: the PS3, docs/DEV-SETUP.md)"
 	@echo "Packages (docs/PACKAGING.md):"
 	@echo "  make packages     all our packages -> $(BUILD)/debs/<pkg> (kernel first, ps3rsx last)"
 	@echo "  make <pkg>-deb    one source package (linux, mesa, ps3-desktop, ...); make ps3rsx-modules; make snd-ps3-ko REL=..."
@@ -76,7 +76,8 @@ help:
 	@echo "                    it first, erasing it); boot it with make netboot-deb ROOT=usb"
 	@echo "Update the running PS3 without reinstalling (fixes still go into the build):"
 	@echo "  make deploy       install our packages on the running PS3 (PKGS=\"ps3-desktop ...\"; KERNELS=1"
-	@echo "                    upgrades kernels too; DRY_RUN=1 simulates)"
+	@echo "                    upgrades kernels too; DRY_RUN=1 simulates; ONLY=1: only PKGS and what they"
+	@echo "                    need, nothing else of ours upgraded; mixed Mesa or kernel versions break)"
 	@echo "  make gpu-deploy | spu-deploy | game-deploy GAME=<gamedb id> (its build.toml packages)"
 	@echo "Tests (no PS3):"
 	@echo "  make test         every quick host test suite, a summary table (tools/run-tests.sh)"
@@ -212,6 +213,7 @@ gdp-manifest: | $(GAMES_BUILDER_STAMP)
 # the container as a netrc file under build/tmp, deleted afterwards.
 # $(call game-data-run,OUT DIR,SPECS,MORE DOCKER ARGS)
 game-data-run = mkdir -p $(BUILD)/tmp; n=$(BUILD)/tmp/licensed.netrc; rm -f $$n; \
+	trap 'rm -f "$$n"' EXIT; trap 'exit 130' INT TERM HUP; \
 	apt-repo/licensed-auth.sh $$n netrc || [ "$(REGEN)" = 1 ] || exit 1; \
 	auth=; [ ! -e $$n ] || auth="-e LICENSED_NETRC=/work/$$n"; set +e; \
 	$(DOCKER_RUN) --user $(UID_GID) -e HOME=/tmp $$auth -e REGEN=$(REGEN) $(3) $(GAMES_BUILDER_TAG) \
@@ -352,22 +354,31 @@ $(REPO_BUILDER_STAMP): build-containers/Dockerfile.deb | $(BUILDER_STAMP)
 
 # Deploy to the running PS3 from this PC's builds (tools/deploy.sh: a flat repository of build/debs,
 # reached by the PS3 through an SSH reverse tunnel): make deploy [PKGS="..."]
-# [AUTOREMOVE=1] [KERNELS=1] [DRY_RUN=1]. Upgrades everything of ours that is installed (Mesa
+# [AUTOREMOVE=1] [KERNELS=1] [DRY_RUN=1] [ONLY=1]. Upgrades everything of ours that is installed (Mesa
 # included; kernels and ps3rsx modules only with KERNELS=1 or when named), then installs the named
-# top-level packages; simulated first. dpkg replaces files by renaming, so even Mesa under a
-# running X is safe on the USB root (on NFS, stop X first).
+# top-level packages; simulated first. ONLY=1 installs only the named packages and what they need,
+# nothing else upgraded (an opt-in: mixed Mesa or kernel versions break), so it wants PKGS named.
+# dpkg replaces files by renaming, so even Mesa under a running X is safe on the USB root (on NFS,
+# stop X first).
 DEPLOY_TOP := linux-image-ps3 linux-image-ps3-debug ps3rsx-modules-ps3 ps3rsx-modules-ps3-debug ps3-boot ps3-system ps3-desktop ps3-splash ps3-gpu-tools ps3-spu ps3-spu-programs libspeq0 ps3-apps walnut-games ps3-games-integration
 PKGS ?= $(DEPLOY_TOP)
 AUTOREMOVE ?= 0
 STOP_DESKTOP ?= auto
 # deploy.sh takes the ssh options and the target apart; every other route to the console is `tools/ps3 ssh` (PS3_SSH below)
-PS3_SSH_OPTS = -i $(PS3_SSH_KEY) -o UserKnownHostsFile=$(CURDIR)/$(BUILD)/ps3_known_hosts
+PS3_SSH_OPTS = -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ForwardAgent=no -o ForwardX11=no -o Tunnel=no -i $(PS3_SSH_KEY) -o UserKnownHostsFile=$(CURDIR)/$(BUILD)/ps3_known_hosts
 PS3_SCP = scp -q $(PS3_SSH_OPTS)
 deploy: | $(REPO_BUILDER_STAMP)
 	$(call need,PS3_IP PS3_USER)
+	$(if $(filter 1,$(ONLY)),$(if $(filter file default,$(origin PKGS)),$(error ONLY=1 installs only the packages you name: make deploy PKGS="..." ONLY=1)))
 	PS3=$(PS3_USER)@$(PS3_IP) SSH="ssh $(PS3_SSH_OPTS)" \
 		SCP="$(PS3_SCP)" REPO_BUILDER_TAG=$(REPO_BUILDER_TAG) \
-		AUTOREMOVE=$(AUTOREMOVE) STOP_DESKTOP=$(STOP_DESKTOP) DRY_RUN=$(DRY_RUN) KERNELS=$(KERNELS) tools/deploy.sh $(PKGS)
+		AUTOREMOVE=$(AUTOREMOVE) STOP_DESKTOP=$(STOP_DESKTOP) DRY_RUN=$(DRY_RUN) KERNELS=$(KERNELS) ONLY=$(ONLY) tools/deploy.sh $(PKGS)
+
+# make doctor: what this PC has of what the build and the tools need, each problem with its fix
+# (tools/doctor.py; the PS3's side is tools/ps3 doctor). Changes nothing.
+.PHONY: doctor
+doctor:
+	@python3 -I tools/doctor.py
 
 # --- Image --------------------------------------------------------------------
 # The package layer plus our config (system/image/) and our packages (build/debs/*)
@@ -386,13 +397,14 @@ WALNUT_APT ?= https://walnut.nanobyte.dev/apt
 # id): /etc/walnut-image's BUILD_ID; empty for images that aren't releases
 WALNUT_RELEASE ?=
 WALNUT_KEYRING = apt-repo/keyrings/$(if $(filter testing,$(WALNUT_SUITE)),testing,archive)-keyring.gpg
-IMAGE_VARS_NOW := $(BOOT_ROOT_ARGS) $(DEBUG_ARGS) $(PROFILE) $(WALNUT_SUITE) $(WALNUT_APT) $(WALNUT_RELEASE)
+IMAGE_VARS_NOW := $(BOOT_ROOT_ARGS) $(DEBUG_ARGS) $(PROFILE) $(WALNUT_SUITE) $(WALNUT_APT) $(WALNUT_RELEASE) $(if $(filter public,$(PROFILE)),,$(PS3_USER))
 $(shell [ "$$(cat $(IMAGE_VARS) 2>/dev/null)" = "$(IMAGE_VARS_NOW)" ] || echo "$(IMAGE_VARS_NOW)" > $(IMAGE_VARS))
 $(ROOTFS_TAR): $(IMAGE_INPUTS) $(IMAGE_VARS) | $(REPO_BUILDER_STAMP)
 	@mkdir -p $(BUILD)/rootfs
+	$(if $(filter public,$(PROFILE)),,$(call need,PS3_USER))
 	[ -f "$(SSH_PUBKEY)" ] && cp $(SSH_PUBKEY) $(BUILD)/rootfs/authorized_keys || touch $(BUILD)/rootfs/authorized_keys
 	$(DOCKER_RUN) --privileged $(ROOTFS_ENV) -e BOOT_ROOT_ARGS="$(BOOT_ROOT_ARGS)" \
-		-e BOOT_EXTRA_ARGS="$(DEBUG_ARGS)" -e PROFILE=$(PROFILE) \
+		-e BOOT_EXTRA_ARGS="$(DEBUG_ARGS)" -e PROFILE=$(PROFILE) $(if $(filter public,$(PROFILE)),,-e PS3_USER="$(PS3_USER)") \
 		-e WALNUT_SUITE=$(WALNUT_SUITE) \
 		-e WALNUT_APT=$(WALNUT_APT) -e WALNUT_KEYRING=$(WALNUT_KEYRING) -e WALNUT_RELEASE=$(WALNUT_RELEASE) \
 		$(REPO_BUILDER_TAG) tools/build-image.sh

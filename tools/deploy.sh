@@ -17,12 +17,23 @@
 # purges what nothing needs any more (simulated first). ps3-migrate-home runs once for the
 # deploying user. Kernel and Mesa installs stop the desktop first (STOP_DESKTOP=auto|1|0).
 # DRY_RUN=1: only the simulations on the PS3. KERNELS=1: upgrade kernels too (step 2).
+# ONLY=1: steps 2 and 4 are left out, so only the named packages are installed, with whatever of ours
+# they need that isn't installed yet (or needs a newer version: a versioned Depends); every other
+# package keeps its version. An opt-in for trying one package: Mesa's or the kernel's packages left at
+# different versions break the console, which is why upgrading everything is the default.
+# A package argument is a package name, name=version, or name- (remove it); anything else is refused.
 # Env: PS3 (ssh destination), SSH, SCP, REPO_BUILDER_TAG, DEPLOY_PORT (18071), DEBS_DIR (build/debs)
 set -euo pipefail
 # One block, parsed whole before it runs: editing this file during a run can't make bash
 # execute a shifted fragment.
 {
 : "${PS3:?}" "${REPO_BUILDER_TAG:?}"
+case ${ONLY:-0} in 0|1) ;; *) echo "!! ONLY=${ONLY}: 1 or nothing"; exit 2 ;; esac
+[ "${ONLY:-0}" = 0 ] || [ $# -gt 0 ] || { echo "!! ONLY=1 installs only the packages you name: PKGS=\"...\""; exit 2; }
+# the names go into the command line apt-get runs as root on the PS3: package names only
+for p in "$@"; do
+	[[ $p =~ ^[a-z0-9][a-z0-9.+-]*(=[A-Za-z0-9.+~:-]+)?-?$ ]] || { echo "!! '$p' is not a package name"; exit 2; }
+done
 # someone else holds the PS3 lease (tools/ps3 lock): stop before any ssh
 "$(dirname "$0")/ps3" check || exit 1
 PORT=${DEPLOY_PORT:-18071}
@@ -83,11 +94,16 @@ ours() {	# installed packages that this deploy has a build of (kernels only with
 	dpkg-query -W -f='\${Package}\n' | sort -u | comm -12 - avail |
 		if [ '${KERNELS:-0}' = 1 ]; then cat; else grep -vE '^(linux-(image|headers|kbuild)|ps3rsx-modules)'; fi
 }
-upgrade() {
+upgrade() {	# steps 2 and 4; ONLY=1: none
+	[ '${ONLY:-0}' != 1 ] || return 0
 	pk=\$(ours)
 	aptf '^(Setting up|Unpacking|E:|W:)' \$O -q --no-remove install --only-upgrade \$pk
 }
-echo '--- upgrade (simulated)'; aptf '^(Inst|Remv)' \$O -s --no-remove install --only-upgrade \$(ours)
+if [ '${ONLY:-0}' = 1 ]; then
+	echo '>> ONLY=1: only $* and what they need; nothing else of ours is upgraded'
+else
+	echo '--- upgrade (simulated)'; aptf '^(Inst|Remv)' \$O -s --no-remove install --only-upgrade \$(ours)
+fi
 echo '--- install $* (simulated)'; aptf '^(Inst|Remv|E:)' \$O -s install $*
 if [ '${DRY_RUN:-0}' = 1 ]; then
 	echo '>> DRY_RUN: simulations only'
@@ -97,7 +113,7 @@ fi
 # Kernel and Mesa installs need the RAM the desktop holds: two kernels unpacked next to a
 # running desktop thrashed swap on the USB disk into a 30-minute stall (2026-10-16). The desktop
 # is stopped for them (STOP_DESKTOP=auto; 1 always, 0 never) and started again afterwards.
-heavy=\$(aptf '^Inst (linux-image|linux-headers|mesa-libgallium|libgl1-mesa-dri)' \$O -s install $* \$(ours) 2>/dev/null) ||
+heavy=\$(aptf '^Inst (linux-image|linux-headers|mesa-libgallium|libgl1-mesa-dri)' \$O -s install $* \$([ '${ONLY:-0}' = 1 ] || ours) 2>/dev/null) ||
 	{ echo '!! the install simulation failed'; exit 1; }
 stopped=
 if [ '${STOP_DESKTOP:-auto}' = 1 ] || { [ '${STOP_DESKTOP:-auto}' = auto ] && [ -n \"\$heavy\" ]; }; then

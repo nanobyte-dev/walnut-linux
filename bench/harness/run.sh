@@ -1,6 +1,12 @@
 #!/bin/bash
-# run.sh: the game suite runner (docs/games/SUITE.md), on the PS3 as tibi over SSH. Every run goes
-# through `ps3-bench.sh x` (desktop stopped, swaps emptied, samples, thermal watchdog) with
+# run.sh: the game suite runner (docs/games/SUITE.md), on the PS3 as the desktop user over SSH. Quick start:
+#   make bench-push                       on the PC: this harness and the games' benchmarks to /var/tmp/bench
+#   cd /var/tmp/bench/harness; ./run.sh smoke GAME; ps3-bench.sh desktop
+#                                         on the PS3: a first launch of GAME, its result printed, the desktop back
+#   make bench-pull                       on the PC: the run directories into build/bench, screenshots as PNGs
+# ./run.sh list names the games and variants; batch.sh runs a list of runs unattended. The rest of this
+# header is the reference: the commands, then the switches.
+# Every run goes through `ps3-bench.sh x` (desktop stopped, swaps emptied, samples, thermal watchdog) with
 # client.sh and a recipe (the game's benchmark/recipe.sh: games.sh). Copy this directory and the
 # games' benchmarks with `make bench-push`. GAME is a gamedb id (an old recipe name also works).
 #   run.sh smoke GAME [VARIANT]        a first launch: VRAM swap off (NOVSWAP=0 keeps it), 360 s
@@ -49,7 +55,8 @@
 # report.py base@sccold, base@scwarm, base@scprime for the run that filled the warm one), e.g.
 # PERF_LOAD=1 ENVS="SHADERCACHE=cold SHADERCACHE=warm" run.sh bench openarena gl2min 2.
 # BATCH_TOTAL=N (BATCH_NAME=x): the bench screen shows "Test K of N" for each run of a batch; K counts in
-# BATCH_POS_FILE (default /dev/shm/ps3-bench.batchpos), which the batch script removes when it starts.
+# BATCH_POS_FILE, a file in the batch script's own private directory (default /dev/shm/ps3-bench.batchpos).
+# The count is read as digits only, and only from a regular file of this user's: anything else counts as 0.
 # ROTATE=1: bench rotates the ENVS tokens each round (round 2 starts at the second token), against
 # order bias. GAMEDATA=ssd, SWAP=ssd (also as ENVS tokens: ENVS="- GAMEDATA=ssd GAMEDATA=ssd+SWAP=ssd"): the SSD
 # test drive's arms (docs/GAMEOS-HDD.md "Test drive, Phase A"), put in place by ssd-arm.sh before each
@@ -106,7 +113,7 @@ SHOT_ROOT=${BENCH_SHOT_ROOT:-/var/tmp/ps3-bench}
 for v in STALLS_MS STALLS_CPU STALLS_NOWRITE WAKER WAKER_MODE WAKER_CPU PROBE PROBE_MS PROBE_CPU MALLOC MALLOC_TRIM_S GAMEPREFETCH GAMEPREFETCH_MB GAMEPREFETCH_RESERVE_MB GAMEPREFETCH_IO SHADERCACHE SHADERCACHE_ROOT LDSTATS PERF_LOAD_WAIT GAMEDATA SWAP DUMPON DUMPON_RE DUMPON_MAX; do
 	[ -n "${!v:-}" ] && export "BENCH_$v=${!v}"
 done
-RUNS=()
+RUNS=() stopped=0
 ARMST=${BENCH_SSDARM_STATE:-/dev/shm}
 arm_used() { [ -s "$ARMST/ps3-ssdarm.binds" ] || [ "$(cat "$ARMST/ps3-ssdarm.swap" 2>/dev/null || echo usb)" != usb ]; }
 arm() {	# arm GAME VARIANT GAMEDATA SWAP: this run's SSD arm (ssd-arm.sh), before ps3-bench.sh's quiet
@@ -135,7 +142,10 @@ one() {	# one LABEL GAME VARIANT [ENVTOKEN]: one run, its directory appended to 
 	arm "$2" "$3" "$gd" "$sw" || { echo "!! the SSD arm (GAMEDATA=$gd SWAP=$sw) failed: stopping"; return 1; }
 	local prog=	# "Test N of M" on the bench screen when a batch exports BATCH_TOTAL (and BATCH_NAME)
 	if [ -n "${BATCH_TOTAL:-}" ]; then
-		x=$(( $(cat "$BATCH_POS_FILE" 2>/dev/null || echo 0) + 1 )); echo "$x" > "$BATCH_POS_FILE"
+		x=$(( $(batch_pos) + 1 ))
+		if [ ! -L "$BATCH_POS_FILE" ] && { [ ! -e "$BATCH_POS_FILE" ] || [ -O "$BATCH_POS_FILE" ]; }; then
+			printf '%s\n' "$x" > "$BATCH_POS_FILE"
+		fi
 		prog="Test $x of $BATCH_TOTAL${BATCH_NAME:+ in batch $BATCH_NAME}"
 	fi
 	env "${ev[@]}" BENCH_PROGRESS="$prog" BENCH_WHAT="$2 $3${ev[*]:+ (${ev[*]})}" $B x "$1" -- "$here/client.sh" "$2" "$3" 2>&1 | tee "$LOG"
@@ -177,6 +187,13 @@ versions() {	# versions GAME VARIANT: the game's package and the graphics stack 
 	# the game's data packages, their edition and release (games.sh): sessions on other editions aren't merged
 	bench_data_versions "$1"
 }
+batch_pos() {	# the batch counter so far: digits from a regular file of ours (never evaluated), else 0
+	local c=''
+	if [ -f "$BATCH_POS_FILE" ] && [ ! -L "$BATCH_POS_FILE" ] && [ -O "$BATCH_POS_FILE" ]; then
+		IFS= read -r c < "$BATCH_POS_FILE" || true
+	fi
+	if [[ $c =~ ^[0-9]{1,6}$ ]]; then echo "$((10#$c))"; else echo 0; fi
+}
 game() { bench_id "$1" || { echo "!! no recipe $1 (run.sh list)" >&2; return 1; }; }	# a name -> its id
 variants() { grep -o '^variant_[a-z0-9_]*' "$(bench_recipe "$1")" | sed 's/^variant_//' | tr '\n' ' '; }
 report() { [ ${#RUNS[@]} -gt 0 ] && python3 "$BENCH/analysis/report.py" "$@" "${RUNS[@]}"; }
@@ -195,7 +212,7 @@ rotated() {
 case ${1:-} in
 smoke)
 	g=$(game "${2:?game}") || exit 2; v=${3:-base}
-	BENCH_SHOTS=${BENCH_SHOTS:-auto} BENCH_TIMEOUT=${BENCH_TIMEOUT:-360} BENCH_NOVSWAP=${NOVSWAP:-1} one "smoke-$g-$v" "$g" "$v"
+	BENCH_SHOTS=${BENCH_SHOTS:-auto} BENCH_TIMEOUT=${BENCH_TIMEOUT:-360} BENCH_NOVSWAP=${NOVSWAP:-1} one "smoke-$g-$v" "$g" "$v" || stopped=1
 	d=${RUNS[0]:-}; [ -n "$d" ] || exit 1
 	echo "== $g $v"; cat "$d/bench.txt" 2>/dev/null || echo "(no bench.txt: the client didn't finish)"
 	echo "== kernel, during the run"
@@ -212,7 +229,7 @@ bench)
 	g=$(game "${2:?game}") || exit 2; vs=${3:-base}; n=${4:-3}
 	for i in $(seq "$n"); do
 		for v in $vs; do
-			for e in $(rotated "$i" ${ENVS:--}); do one "$g-$v" "$g" "$v" "$e" || break 3; done
+			for e in $(rotated "$i" ${ENVS:--}); do one "$g-$v" "$g" "$v" "$e" || { stopped=1; break 3; }; done
 		done
 	done
 	report
@@ -226,7 +243,7 @@ suite)
 				[ "$v" = base ] || grep -q "^variant_$v()" "$(bench_recipe "$g")" || v=base
 				[ "$v" = base ] && [[ " ${done_base:-} " == *" $g.$i "* ]] && continue
 				[ "$v" = base ] && done_base="${done_base:-} $g.$i"
-				for e in ${ENVS:--}; do one "$g-$v" "$g" "$v" "$e" || break 4; done
+				for e in ${ENVS:--}; do one "$g-$v" "$g" "$v" "$e" || { stopped=1; break 4; }; done
 			done
 		done
 	done
@@ -241,5 +258,7 @@ list)
 	;;
 *) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
-exit
+rc=$?	# the last command's (report.py's, for bench and suite)
+[ "$stopped" = 0 ] || rc=1	# a run stopped the command (ps3-bench.sh failed, a thermal alert...: the "!!" lines above)
+exit "$rc"
 }

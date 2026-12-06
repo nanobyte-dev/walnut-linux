@@ -4,20 +4,23 @@
 - .github/workflows/validate-submission.yml on every pull request that touches submissions/ (this file from the
   base branch, the pull request's files read as data, python3 -I);
 - tools/gamedb/submissions.py show and accept on our PC, before anything is imported;
-- walnut-rate export and submit on the console (the walnut-rate package ships this file), on the folder it wrote.
+- walnut-rate export on the console (the walnut-rate package ships this file), on the folder it wrote, and
+  tools/gamedb/rate fetch on the tester's PC, on the folder it copied back.
 
 A submission is one folder, submissions/<game>/<id>/ (id: the session's date and a short random suffix,
 2026-10-30-k3f9q2), added by a pull request that touches nothing else. It holds the run directory as
 tools/gamedb/import-run.py reads it, as plain files a reviewer can read on GitHub:
   bench.txt, versions, cmd, result, samples, temps, out.log, game.log, dmesg.log, input.tsv, input.err, xruns.tsv,
   xruns.log, snap-pre.txt, snap-post.txt, Xorg.0.log, shots/geometry.tsv (evidence.RAW_FILES); session.toml (the
-  form), clean-check.txt, watch.log, processes-check.txt (EXTRA_FILES); hud/<name> (the frame times);
+  form: TOML, its `form` key tk, terminal or pc when it has one), clean-check.txt, watch.log, processes-check.txt (EXTRA_FILES); hud/<name> (the frame times);
   fresh-home/<path> (the game's settings, small text files); shots/<name>.jpg (the screenshots, JPEG);
   submitter.toml (nickname, publish = true: the tester's yes, walnut_rate, exported, run, game, id).
 Refused: any other change in the pull request (a second folder, a second game, a file outside submissions/, a
 change to an existing file), a game that has no played test (gamedb/games/<game>/rating/test.toml), links,
 submodules and executable files, unknown names, a file over FILE_MAX, shots over SHOTS_MAX or the folder over
-TOTAL_MAX, a .jpg that isn't a JPEG, NUL in a text file, a submitter.toml that isn't well formed or lacks the
+TOTAL_MAX, a .jpg that isn't a JPEG, NUL in a text file, a name git reads as its own (.gitattributes, .gitignore...)
+anywhere, a fresh-home/ file the export leaves out (a console's history, a world's logins) or one still holding a
+login or password the export blanks (evidence.fresh_scrub), a submitter.toml that isn't well formed or lacks the
 consent, a bench.txt that isn't a played session of the folder's game (every game= line), a variant that isn't a
 plain name, a shot=/shot_mark= line whose picture isn't one of the folder's shots/*.jpg (the importer opens it), and
 what the scrub should have taken out:
@@ -48,12 +51,16 @@ if str(HERE) not in sys.path:          # python3 -I leaves the script's director
 import evidence  # noqa: E402
 
 TOP = "submissions"
-REPO = "nanobyte-dev/walnut-linux"      # where testers send their pull requests (walnut-rate submit)
+REPO = "nanobyte-dev/walnut-linux"      # where testers send their pull requests (tools/gamedb/rate fetch, or a browser upload)
 ID_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}-[a-z0-9]{6}\Z", re.ASCII)
 GAME_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,63}\Z", re.ASCII)
 RUN_RE = re.compile(r"\A(?:ps3-bench-)?\d{8}T\d{6}Z-session-([a-z0-9][a-z0-9-]*)-([a-z0-9]+)\Z", re.ASCII)   # ps3-bench.sh's
 EXTRA_FILES = ("session.toml", "clean-check.txt", "watch.log", "processes-check.txt")
 SUBMITTER = "submitter.toml"
+UPDATE = "update walnut-rate on the PS3 (sudo apt update && sudo apt install walnut-rate) and export the session again"
+# session.toml's `form` key: how the answers were given (gamedb/schemas/form.toml, which also has "chat" for a form
+# answered in a conversation: not a tester's); test_authoring.py holds the two equal
+SESSION_FORMS = ("tk", "terminal", "pc")
 SUBMITTER_KEYS = {"nickname": (str, 40), "publish": (bool, 0), "walnut_rate": (str, 40), "exported": (str, 40),
                   "run": (str, 120), "game": (str, 64), "id": (str, 20)}
 REQUIRED = ("bench.txt", SUBMITTER)
@@ -107,10 +114,15 @@ def kind_of(rel):
         return "shot", FILE_MAX
     parts = rel.split("/")
     if parts[0] == "fresh-home" and 2 <= len(parts) <= 16 and all(FRESH_PART.match(p) and p not in (".", "..")
-                                                                   and p.rstrip(". ").lower() != ".git"
-                                                                   for p in parts[1:]):
+                                                                   and not git_name(p) for p in parts[1:]):
         return "fresh", evidence.FRESH_MAX
     return None, 0
+
+
+def git_name(part):
+    """a name git reads as its own (.git, .gitattributes, .gitignore, .gitmodules...), however it is written: a
+    submission holds none, anywhere (in the tester's checkout, a .gitattributes would change what is committed)"""
+    return part.rstrip(". ").lower().startswith(".git")
 
 
 def shown(s, n=120):
@@ -153,8 +165,8 @@ def submitter(data, game, sid):
     """submitter.toml's fields, or [reasons]"""
     try:
         s = tomllib.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
-        return ["submitter.toml: not TOML (%s)" % str(e)[:80]]
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as e:     # nesting 1000 deep: RecursionError
+        return ["submitter.toml: not TOML (%s)" % shown(e, 80)]
     bad = []
     for k, v in s.items():
         if k not in SUBMITTER_KEYS:
@@ -209,6 +221,11 @@ def check_files(game, sid, files, game_exists=None):
             continue
         if kind == "fresh":
             fresh += len(data)
+            if evidence.fresh_scrub(rel[len("fresh-home/"):], "") is None:
+                bad.append("%s: a file the export leaves out (it can hold anything typed, or a world's logins): %s"
+                           % (shown(rel), UPDATE))
+            for what, m in evidence.credentials(data.decode("utf-8", "replace")):
+                bad.append("%s: %s left (%s): the scrub missed it; %s" % (shown(rel), what, shown(repr(m), 60), UPDATE))
         texts[rel] = data
     if nshots > SHOTS_N:
         bad.append("%d screenshots, at most %d" % (nshots, SHOTS_N))
@@ -221,6 +238,14 @@ def check_files(game, sid, files, game_exists=None):
     for need in REQUIRED:
         if need not in files:
             bad.append("no %s" % need)
+    if "session.toml" in texts:
+        try:
+            form = tomllib.loads(texts["session.toml"].decode("utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as e:     # nesting 1000 deep: RecursionError
+            bad.append("session.toml: not TOML (%s)" % shown(e, 80))
+        else:
+            if "form" in form and form["form"] not in SESSION_FORMS:
+                bad.append("session.toml: form is %s, one of %s" % (shown(repr(form["form"]), 40), ", ".join(SESSION_FORMS)))
     s = submitter(files[SUBMITTER], game, sid) if SUBMITTER in texts else {}
     if isinstance(s, list):
         bad += s

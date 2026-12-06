@@ -1,0 +1,14 @@
+#!/usr/bin/env -S python3 -I
+"""author: GameDB's questionnaire (a new game, a todo item, a played session's form); `author --help` explains it.
+The code is in authoring.py beside this file."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import authoring  # noqa: E402
+
+if __name__ == "__main__":
+    try:
+        sys.exit(authoring.main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(1)

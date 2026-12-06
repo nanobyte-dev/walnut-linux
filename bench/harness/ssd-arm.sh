@@ -1,5 +1,5 @@
 #!/bin/bash
-# ssd-arm.sh: the SSD arms of the bench (docs/GAMEOS-HDD.md "Test drive, Phase A"), as tibi with sudo -n.
+# ssd-arm.sh: the SSD arms of the bench (docs/GAMEOS-HDD.md "Test drive, Phase A"), as the desktop user with sudo -n.
 # run.sh calls `set` before every run (before ps3-bench.sh's quiet, which then drops the caches and
 # empties the swaps as always) and `reset` at its end; by hand: copy, status, reset.
 #   ssd-arm.sh set GAME VARIANT GAMEDATA SWAP   GAMEDATA, SWAP: usb or ssd. Puts this run's arm in place:

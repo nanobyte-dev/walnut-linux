@@ -1,14 +1,17 @@
 #!/bin/bash
+# Quick start (docs/AB-TESTING.md):  make ps3rsx-modules
+#   tools/rsx-ab/arms-prep.sh build/debs/ps3rsx-ps3/ps3rsx-modules-<release>_<version>_ppc64.deb
+#   tar -C build/tmp/rsx-ab -c arms | tools/ps3 ssh 'tar -C /var/tmp/rsx-ab -x'
 # arms-prep.sh B.deb [C.deb [D.deb]]: the ps3rsx modules of a same-boot A/B (tools/rsx-ab/rsx-arm.sh on the
 # PS3), on the PC: arm A is walnut-stable's ps3rsx-modules for the kernel B was built for (its signed
 # index checked with the archive key, the deb with the index's sha256), arm B the new build, arm C
 # (optional) the same source built with the test switch (a "testclear" version), arm D (optional) a
 # candidate fix on top of B. Writes build/tmp/rsx-ab/arms/{A,B,C,D}/ps3rsx.ko and arms.txt (arm, package, version, sha256 prefix, vermagic),
-# then copy the directory to the PS3:  scp -r build/tmp/rsx-ab/arms PS3:/var/tmp/rsx-ab/
+# then copy the directory to the PS3:  tar -C build/tmp/rsx-ab -c arms | tools/ps3 ssh 'tar -C /var/tmp/rsx-ab -x'
 # Nothing is installed here, and nothing goes to build/debs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[ $# -ge 1 ] && [ $# -le 3 ] || { echo "usage: $0 B.deb [C.deb [D.deb]]" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 3 ] || { echo "usage: $0 B.deb [C.deb [D.deb]] (this script's header and docs/AB-TESTING.md explain it)" >&2; exit 2; }
 O=${ARMS_OUT:-build/tmp/rsx-ab/arms}
 W=$(mktemp -d build/tmp/rsx-ab-prep.XXXXXX)
 trap 'rm -rf "$W"' EXIT

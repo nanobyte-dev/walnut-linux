@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs Phase 0 probe tests on the PS3, one insmod each, logging to ~/phase0.log (on the NFS
-# root, so the log survives a wedge or crash). After every test it checks that ps3fb's own
-# channel still runs (rsx-probe ref) and stops at the first wedge.
+# Runs Phase 0 probe tests on the PS3 as root, one insmod each, logging to /var/tmp/phase0.log (PHASE0_LOG;
+# on the root file system, NFS in Phase 0, so the log survives a wedge or crash). After every test it checks
+# that ps3fb's own channel still runs (rsx-probe ref) and stops at the first wedge.
 #   phase0-run.sh test[:n] [test[:n] ...]      e.g. phase0-run.sh ctxcount:1 iomap
-L=/home/tibi/phase0.log
+L=${PHASE0_LOG:-/var/tmp/phase0.log}
 for arg in "$@"; do
 	t=${arg%%:*}; n=${arg#*:}; [ "$n" = "$arg" ] && n=8
 	echo "=== $arg $(date +%T)" >>"$L"

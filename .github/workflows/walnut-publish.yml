@@ -72,6 +72,7 @@ on:
       - "pkg: tkinterweb"
       - "pkg: trigger-rally"
       - "pkg: uqm"
+      - "pkg: walnut-dev"
       - "pkg: walnut-games"
       - "pkg: walnut-rate"
       - "pkg: warmux"

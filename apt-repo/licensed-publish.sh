@@ -12,10 +12,11 @@
 #   version; apt-repo/walnut-repo.py --strict), and a new package whose name, or a name in its
 #   Provides/Replaces/Conflicts/Breaks, is Debian's at the pinned snapshot or one of ours
 #   (apt-repo/licensed-names.py; the server has no Debian index to check this against).
-# The suite is signed with the archive key (pass Projects/Walnut/ArchiveKey, imported into a
-# throwaway GNUPGHOME; GNUPGHOME + WALNUT_SIGN_KEY_FPR use a keyring of yours instead). Its passphrase:
-# the file WALNUT_SIGN_PASSPHRASE_FILE names, or asked on the terminal. The suite's login:
-# apt-repo/licensed-auth.sh. The upload goes through servers/walnut.nanobyte.dev/walnut-upload.sh (kind licensed,
+# The suite is signed with the archive key: tools/secret.sh WALNUT_SIGN_KEY (a file only you can read, or
+# WALNUT_SECRET_CMD; set in config.local.mk) imported into a throwaway GNUPGHOME, with its passphrase from
+# tools/secret.sh WALNUT_SIGN_PASSPHRASE or asked on the terminal; else the key WALNUT_SIGN_KEY_FPR names in
+# your own keyring (GNUPGHOME), its passphrase from secret.sh if you set one there, else gpg-agent asks. The
+# suite's login: apt-repo/licensed-auth.sh, which asks on the terminal for what is missing. The upload goes through servers/walnut.nanobyte.dev/walnut-upload.sh (kind licensed,
 # the deploy key ~/.ssh/walnut-deploy); walnut-watch's verdict is waited for, and a stale bundle
 # (another publish landed first) is made again on the new state.
 # Env: DRY_RUN=1 makes and checks the bundle (build/tmp/licensed-bundle) without uploading it.
@@ -73,24 +74,36 @@ docker image inspect "$BUILDER_TAG" >/dev/null 2>&1 ||
 docker run --rm --network=none "$BUILDER_TAG" cat /usr/share/keyrings/debian-ports-archive-keyring.gpg > "$tmp/debian-ports.gpg"
 debian_index=$(python3 -I apt-repo/licensed-names.py debian --url "$DEBIAN_INDEX_URL" --keyring "$tmp/debian-ports.gpg" \
 	--cache build/downloads/debian-index)
-apt-repo/licensed-auth.sh "$tmp/auth"
+apt-repo/licensed-auth.sh --prompt "$tmp/auth"
 export WALNUT_APT_AUTH_FILE=$tmp/auth
-if [ -n "${WALNUT_SIGN_KEY_FPR:-}" ]; then
-	fpr=$WALNUT_SIGN_KEY_FPR
-else
-	# pass decrypts with the caller's own keyring: the throwaway one is set only for the import and after
+# The signing key and its passphrase (tools/secret.sh). Both are read before GNUPGHOME points at the throwaway
+# keyring: WALNUT_SECRET_CMD runs with your own environment (a password manager may decrypt with your keyring).
+# walnut-repo.py gets the passphrase only as a mode-600 file in $tmp (WALNUT_SIGN_PASSPHRASE_FILE).
+passphrase() {	# passphrase [--prompt|--quiet]: the passphrase into $tmp/passphrase; exit status as secret.sh's
+	local pp rc=0
+	pp=$(tools/secret.sh "$1" WALNUT_SIGN_PASSPHRASE) || rc=$?
+	[ "$rc" = 0 ] || return "$rc"
+	install -m 600 /dev/null "$tmp/passphrase" && printf '%s' "$pp" > "$tmp/passphrase" || return 1
+	export WALNUT_SIGN_PASSPHRASE_FILE=$tmp/passphrase
+}
+fpr=$(tools/config-get.sh WALNUT_SIGN_KEY_FPR)
+rc=0
+key=$(tools/secret.sh --quiet WALNUT_SIGN_KEY) || rc=$?
+if [ "$rc" = 0 ]; then
+	[ -z "$fpr" ] || echo "-- WALNUT_SIGN_KEY_FPR is set, but the key from WALNUT_SIGN_KEY_FILE or WALNUT_SECRET_CMD comes first"
+	passphrase --prompt || { echo "!! no passphrase for the archive key: nothing published" >&2; exit 1; }
 	mkdir -m 700 "$tmp/gnupg"
-	pass show Projects/Walnut/ArchiveKey | GNUPGHOME=$tmp/gnupg gpg --batch --quiet --import
+	printf '%s\n' "$key" | GNUPGHOME=$tmp/gnupg gpg --batch --quiet --import
+	unset key
 	export GNUPGHOME=$tmp/gnupg
 	fpr=$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')
-	[ -n "$fpr" ] || { echo "!! pass Projects/Walnut/ArchiveKey gave no secret key" >&2; exit 1; }
-fi
-# the archive key has a passphrase (a keyring of yours: WALNUT_SIGN_PASSPHRASE_FILE if its key has one)
-if [ -z "${WALNUT_SIGN_PASSPHRASE_FILE:-}" ] && [ -z "${WALNUT_SIGN_KEY_FPR:-}" ]; then
-	install -m 600 /dev/null "$tmp/passphrase"
-	read -r -s -p "The archive key's passphrase: " pp < /dev/tty; echo
-	printf '%s' "$pp" > "$tmp/passphrase"; unset pp
-	export WALNUT_SIGN_PASSPHRASE_FILE=$tmp/passphrase
+	[ -n "$fpr" ] || { echo "!! the archive key from WALNUT_SIGN_KEY_FILE or WALNUT_SECRET_CMD holds no secret key" >&2; exit 1; }
+elif [ "$rc" = 3 ] && [ -n "$fpr" ]; then
+	rc=0; passphrase --quiet || rc=$?	# none: gpg-agent asks when it signs
+	[ "$rc" = 0 ] || [ "$rc" = 3 ] || exit 1
+else
+	[ "$rc" != 3 ] || echo "!! no archive key: set WALNUT_SIGN_KEY_FILE or WALNUT_SECRET_CMD (tools/secret.sh), or WALNUT_SIGN_KEY_FPR for a key in your own keyring, in config.local.mk" >&2
+	exit 1
 fi
 
 # "$fpr!" makes gpg sign with exactly the primary key: without the "!" it signs with the newest signing subkey whose secret

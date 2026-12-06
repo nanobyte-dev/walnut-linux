@@ -49,15 +49,17 @@ and game optimizations and never answer any of it.
    notes box. A game with several launchers ([OpenArena](../gamedb/games/openarena/) has "GL 1.2" and "GL 2.0") is played once per
    launcher: a session starts the chosen menu entry's command, records its Name, and each launcher is
    rated on its own. A session without a launcher counts for the game's default one.
-   Anyone with a Walnut PS3 can play one, the way we do: `walnut-rate play GAME` (the walnut-rate package) first
-   checks that the console runs only the desktop and the terminal it was typed in (no browser or other window,
-   no second game, no SSH login, nothing busy, swap, load and temperature low) and names what to close, then
-   runs the session above, watches for the same things while the game runs (a session it saw disturbed is
-   marked and can't be rated), and asks the form on the terminal. `walnut-rate submit` sends the session to
-   us as a GitHub pull request to nanobyte-dev/walnut-linux that adds one folder, `submissions/<game>/<id>/`
-   (plain files, the screenshots as JPEG, scrubbed of the console's user, host and addresses), after showing
-   what goes in and its size and only on the tester's yes to publishing; with gh on the console, or as a folder
-   written to a USB stick (`walnut-rate export`) and uploaded from a PC. The pull request's check
+   Anyone with a Walnut PS3 can play one, the way we do, with the walnut-rate package: started from a PC with
+   `tools/gamedb/rate start GAME` (over SSH), or with `walnut-rate play GAME` in a terminal of the desktop. It
+   first checks that the console runs only the desktop (no browser or other window, no second game, no SSH
+   login, nothing busy, swap, load and temperature low) and names what to close, then runs the session above,
+   watches for the same things while the game runs (a session it saw disturbed is marked and can't be rated),
+   and asks the form: on the TV in large type when started from the PC, else on the terminal. The session
+   reaches us as a GitHub pull request to nanobyte-dev/walnut-linux that adds one folder,
+   `submissions/<game>/<id>/` (plain files, the screenshots as JPEG, scrubbed of the console's user, host and
+   addresses on the PS3 by `walnut-rate export`), only on the tester's yes to publishing: `tools/gamedb/rate
+   fetch` on the PC copies it over SSH, checks it and commits it on a branch of the tester's fork, or the folder
+   goes on a USB stick and is uploaded in a web browser. The pull request's check
    (validate-submission, `tools/gamedb/submission_check.py`) passes or fails it; `tools/gamedb/submissions.py`
    fetches it to the PC, where it gets the same check again, the same PC reference and review as ours, and the
    maintainer accepts it (imported, committed, the pull request commented on and closed, never merged) or

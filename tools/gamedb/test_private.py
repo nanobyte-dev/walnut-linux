@@ -93,6 +93,25 @@ class Accept(Scratch):
         self.assertEqual(self.priv_files(), [SESSION + "/raw/cmd.xz"])
         self.assertEqual(git("status", "--porcelain", cwd=self.top), "")
 
+    def test_a_changed_index_md_goes_in_the_same_commit(self):
+        self.switch()
+        s = self.session()
+        index = self.top / "gamedb/games/g/index.md"
+        other = self.top / "gamedb/games/g/notes.txt"
+        other.write_text("unrelated\n")
+        with self.maintainer():
+            submissions.commit(s, "unchanged index", with_paths=[index])
+        self.assertEqual(git("show", "--stat", "--format=", "HEAD", cwd=self.top).count("index.md"), 0)
+        index.write_text("published\n")
+        s2 = self.top / "gamedb/games/g/rating/sessions/s2"
+        s2.mkdir(parents=True)
+        (s2 / "result.toml").write_text("id = 's2'\n")
+        with self.maintainer():
+            submissions.commit(s2, "with index", with_paths=[index])
+        files = git("show", "--name-only", "--format=", "HEAD", cwd=self.top).split("\n")
+        self.assertEqual(sorted(files), ["gamedb/games/g/index.md", "gamedb/games/g/rating/sessions/s2/result.toml"])
+        self.assertIn("?? gamedb/games/g/notes.txt", git("status", "--porcelain", cwd=self.top))   # nothing else swept in
+
     def test_contributor_clone_refuses_and_commits_nothing(self):
         self.switch()
         s = self.session()

@@ -4,6 +4,9 @@
 # Camera settings are the ones that work in OBS (manual exposure, fixed white balance);
 # auto settings give a washed-out mess. Env: WEBCAM (default: the BRIO's capture node by id, which stays
 # the same across reboots; /dev/videoN numbers do not).
+# The maintainer's own tool, for the camera and microphone beside their TV: nothing here is needed to test or
+# measure Walnut. What a game showed is checked from the harness's xwd screenshots (shots/ in each run
+# directory, PNGs after make bench-pull); a person at the TV judges the sound.
 set -euo pipefail
 DEV=${WEBCAM:-$(ls /dev/v4l/by-id/*-video-index0 2>/dev/null | head -1)}
 OUT=${1:-build/tmp/screen.jpg}

@@ -1,0 +1,4 @@
+#!/usr/bin/make -f
+# walnut-dev is a metapackage: only its dependencies and its documentation (debian/control)
+%:
+	dh $@

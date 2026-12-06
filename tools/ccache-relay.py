@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""ccache-relay.py ADDR PORTFILE: ccache's remote storage for the build containers, relayed to
-walnut.nanobyte.dev/ccache over HTTPS with the login (env WALNUT_CCACHE_AUTH, user:password).
+"""ccache-relay.py ADDR PORTFILE < LOGIN: ccache's remote storage for the build containers, relayed to
+walnut.nanobyte.dev/ccache over HTTPS with the login (user:password, the first line on stdin: never in the
+environment or on the command line, where other processes could read it).
 
 ccache's HTTP backend speaks plain HTTP only, and the store needs a login to write: this listens on
 ADDR (the docker bridge's address: reachable from the build containers on this machine, not from
@@ -12,7 +13,11 @@ stopped around a build by tools/ccache-remote.sh. Env WALNUT_CCACHE_URL override
 import base64, http.client, http.server, os, socket, sys, threading, urllib.parse
 
 STORE = urllib.parse.urlsplit(os.environ.get("WALNUT_CCACHE_URL", "https://walnut.nanobyte.dev/ccache/"))
-AUTH = "Basic " + base64.b64encode(os.environ["WALNUT_CCACHE_AUTH"].encode()).decode()
+LOGIN = sys.stdin.readline().rstrip("\n")
+if ":" not in LOGIN:
+	sys.exit("ccache-relay: no user:password on stdin")
+AUTH = "Basic " + base64.b64encode(LOGIN.encode()).decode()
+del LOGIN
 local = threading.local()
 
 
