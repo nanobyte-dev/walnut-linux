@@ -2,6 +2,12 @@
 
 **Walnut Linux** is a modern Debian-based Linux distribution (ppc64 big-endian) for the Sony PlayStation 3, featuring native 3D graphics acceleration on the RSX GPU via our `ps3rsx` kernel driver and Mesa Gallium nv30.
 
+> [!NOTE]
+> This guide describes the installer and the first-boot setup as they are in the repository now, and they
+> come with the next release. For 0.1.0, follow the guide as it was at that release,
+> [INSTALL.md at v0.1.0](https://github.com/nanobyte-dev/walnut-linux/blob/v0.1.0/docs/INSTALL.md), and
+> the `README.TXT` in the release archive.
+
 ---
 
 ## 1. Risk Statement & Alpha Notice
@@ -17,53 +23,51 @@
 
 ## 2. Prerequisites
 
-Follow these prerequisites strictly in order before beginning installation:
+Walnut needs a PS3 that is already prepared, and a few things around it. [Before you
+start](BEFORE-YOU-START.md) walks you through each step with a check at the end of it; do it first. In
+short, you need:
 
-1. **A CFW-Capable PS3 Console**
-   - Compatible: All "Fat" models (CECH-A through CECH-Q) and early "Slim" models (CECH-20xx and supported CECH-25xx with minimum downgrade version ≤ 3.56).
-   - Incompatible: Late Slim models (CECH-30xx) and all "SuperSlim" models (CECH-40xx) cannot run CFW and cannot run Walnut Linux.
-2. **A NOR / NAND Flash Backup FIRST**
-   - **Crucial step**: Dump and verify your console's flash memory *before* installing OtherOS++ or touching any system partitions.
-   - Follow established community guides on the **PS3 Developer Wiki (psdevwiki)** or **PSX-Place** (e.g. *PS3 Flash Tool Guide* or *PyPS3checker Guide*). Verify your dump with PyPS3checker (ensure 0 errors / 0 dangers) and store multiple copies safely on external media off the console.
-   - *Legal notice*: This project hosts no firmware files, CFW packages (PUPs), encryption keys, or proprietary Sony software, and links to nothing illegal.
-3. **Custom Firmware (CFW)**
-   - Install a modern Cobra-enabled CFW such as **Evilnat 4.92 CEX Cobra**.
-4. **webMAN MOD**
-   - Install and enable webMAN MOD in GameOS. webMAN MOD provides the FTP server needed for file transfers, system fan controls, and autoexec scripts.
-5. **OtherOS++ Installed via xai_plugin**
-   - In GameOS XMB, navigate to:  
-     `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` -> `Install OtherOS`.
-   - This resizes the internal VFLASH table and installs the **Petitboot** bootloader into VFLASH region 5.
-   - **No HDD reformat is required** for Walnut's internal install. Your existing GameOS games and saves remain in place.
-6. **Set Fan Control in webMAN MOD**
-   - **Essential thermal safety rule**: In GameOS webMAN setup, configure the fan to **SYSCON mode (automatic)** or a fixed manual speed of **at least 60%** BEFORE booting into OtherOS.
-   - When Linux runs, GameOS's background thermal monitoring is suspended. Walnut's kernel includes an automatic SYSCON fan reset at boot and shutdown, but starting from a safe fan configuration in webMAN is mandatory.
-7. **Back Up GameOS Data with the XMB Backup Utility**
-   - Before running the internal install, perform a full backup of your saves, games, and user data to an external FAT32 USB drive using GameOS's built-in tool:  
-     `Settings` -> `System Settings` -> `Backup Utility`.
-   - Walnut's kernel includes an in-kernel write guard that restricts Linux disk writes strictly to Walnut's own disk image file, leaving GameOS partitions protected. Taking an XMB backup first ensures you are protected against accidents.
-8. **USB Keyboard and Mouse**
-   - A standard USB keyboard is required for the initial setup wizard and rescue shell. A USB mouse is recommended for the desktop environment.
-9. **A Network Cable to the PS3**
-   - Walnut can't use the console's built-in Wi-Fi: under OtherOS++ the hypervisor keeps the Wi-Fi chip. The cable is needed for the internal install (the ~16 GiB image takes 14 to 16 minutes to upload over it) and afterwards, for Walnut Games and updates.
+- a CFW-capable PS3 with custom firmware (tested on Evilnat 4.92), and a checked, backed-up copy of its
+  flash;
+- webMAN MOD with its FTP server on and the fan on SYSCON (automatic) or at least 60%;
+- OtherOS++ installed with xai_plugin's `Install OtherOS`, and no OtherOS HDD region (see below);
+- a backup of GameOS made with the XMB's Backup Utility;
+- a network cable to the PS3 (there is no Wi-Fi under OtherOS++);
+- a PC with Python 3.8 or newer (Linux; on Windows `py walnut-install` works too; macOS is untested);
+- a USB keyboard **and** a USB mouse: Petitboot, the first-boot setup and the desktop need both;
+- 17 GB free on the console's disk (for the default 16 GB image), and about an hour for the install itself.
+
+> [!WARNING]
+> **Don't create an OtherOS HDD region.** Many generic OtherOS++ guides continue with a step that
+> creates or resizes a region on the hard disk for Linux. That step erases GameOS's disk. Walnut lives in
+> a file inside GameOS's own filesystem, so it needs no region and no repartitioning. On NAND consoles
+> (Fat `CECH-A` to `CECH-G`), `Install OtherOS` itself writes the flash chip, and we have not tested it
+> there: see [Before you start](BEFORE-YOU-START.md#5-install-otheros-and-petitboot).
+
+This project hosts no firmware files, CFW packages (PUPs), encryption keys or proprietary Sony software,
+and links to nothing illegal.
 
 ---
 
-## 3. Getting to Petitboot
+## 3. Switching between GameOS and Walnut
 
-Petitboot is the bootloader menu that OtherOS++ loads.
+GameOS (the XMB) is the console's default system. Walnut starts only when you ask for it:
 
-1. **Setting the OtherOS Boot Flag from GameOS (XMB)**
-   - In the XMB, go to `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` -> `Boot OtherOS` (or trigger it via webMAN).
-   - Alternatively, select `Set OtherOS Boot Flag` and restart the system.
-2. **What Petitboot Looks Like**
-   - Your TV or monitor will display Petitboot's menu on a dark blue background.
-   - The menu lists discovered boot entries (such as `walnut` or `walnut-usb`).
-   - You can navigate the menu using the arrow keys on your USB keyboard.
-3. **Petitboot Default Behavior**
-   - Petitboot's default countdown timeout is set to wait indefinitely at the menu. It will not boot an entry until you press Enter or have explicitly configured an automatic boot entry.
-4. **Returning to GameOS**
-   - The OtherOS boot flag is temporary. **Every reboot or shutdown from Linux automatically returns to GameOS (XMB)**. GameOS always remains your default primary operating system.
+1. In the XMB, open `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` -> `Set OtherOS Boot
+   Flag`. The console restarts into Petitboot.
+2. Petitboot is a menu on a dark blue background, driven with the arrow keys of your USB keyboard. It
+   lists the boot entries it finds (`walnut`, `walnut-safe`, or `walnut-usb` for a USB install). It
+   **waits for you**: it doesn't start an entry until you press Enter, and it highlights the entry you
+   picked last.
+3. **The flag works for one session.** Every reboot or shutdown from Linux (`sudo reboot`, the menu, a
+   short press of the power button) lands in GameOS. To start Walnut again, set the flag again.
+4. If Linux doesn't start, turn the console off by holding the power button and use the recovery steps
+   in [Recovery via Petitboot](#recovery-via-petitboot).
+
+<!-- held: ps3-boot-game-os is checked once by the maintainer before this is published -->
+To get from Petitboot to the XMB without starting Linux, see [Before you
+start](BEFORE-YOU-START.md#6-switching-between-gameos-and-walnut).
+<!-- /held -->
 
 ---
 
@@ -71,20 +75,32 @@ Petitboot is the bootloader menu that OtherOS++ loads.
 
 ### Getting the release
 
-Stable releases are numbered A.B.C. Each is at `https://walnut.nanobyte.dev/download/VERSION/`
-(the newest: `download/latest/`) and on the
+Stable releases are numbered A.B.C. Each is at `https://walnut.nanobyte.dev/download/VERSION/` (the
+newest: `download/latest/`) and on the
 [GitHub releases page](https://github.com/nanobyte-dev/walnut-linux/releases), the same files in both
-places. Nightlies, built from the testing suite and updating from it, are at
-`https://walnut.nanobyte.dev/download/nightly/` (the newest three; `nightly/latest/`); they are signed
-by the CI key (`walnut-testing.asc` on the site) instead of the archive key. Put all of them in one directory (`DIR`), check the signature and the checksums, and unpack the
-installer:
+places. Download all of its files into one empty folder, check the signature and the checksums, and unpack
+the installer:
 
 ```bash
 curl -fsSL https://walnut.nanobyte.dev/walnut-archive.asc | gpg --import
 gpg --verify SHA256SUMS.asc SHA256SUMS   # "Good signature" from 8FFE 9D3F C1E2 4ADC 4702  50BB 5701 1432 F8A9 8072
 sha256sum -c SHA256SUMS
-tar -xf walnut-VERSION.tar      # the folder walnut-VERSION is the DIR below
+tar -xf walnut-VERSION.tar      # unpacks into a new folder, walnut-VERSION
 ```
+
+On Windows, install [Gpg4win](https://gpg4win.org) and run the same `gpg` commands in a Command Prompt (import
+the key by saving `https://walnut.nanobyte.dev/walnut-archive.asc` and running `gpg --import walnut-archive.asc`);
+`certutil -hashfile walnut-VERSION.tar SHA256` prints the checksum to compare with SHA256SUMS, and `tar -xf` works
+there too. On macOS, `shasum -a 256 -c SHA256SUMS` replaces `sha256sum`. The installer also checks the archive
+against SHA256SUMS when it sits next to it, but only the signature proves where the files come from.
+
+The new folder `walnut-VERSION` is the one called `DIR` below: the installer is `DIR/walnut-install`.
+
+> [!NOTE]
+> **Nightlies are not the release.** Nightly builds, made from the testing suite and updating from it,
+> are at `https://walnut.nanobyte.dev/download/nightly/` (the newest three; `nightly/latest/`). They are
+> for testers, are signed by the CI key (`walnut-testing.asc` on the site) instead of the archive key,
+> and may be broken. If you are installing for the first time, use the release.
 
 The archive holds the installer (`walnut-install`), `README.TXT` with the install by hand (any FTP
 client, e.g. FileZilla on Windows), `MANIFEST` (every package with its version) and what goes on the
@@ -92,7 +108,7 @@ PS3, laid out like its two disks:
 
 | In the archive | Goes to | What it is |
 |---|---|---|
-| `dev_hdd0/linux/walnut.img.xz` | `/dev_hdd0/linux/walnut.img`, unpacked | the 16 GiB image Walnut runs from (stamped blocks; the first boot checks every one) |
+| `dev_hdd0/linux/walnut.img.xz` | `/dev_hdd0/linux/walnut.img`, unpacked | the 16 GiB image (a different size by `--size`) Walnut runs from (stamped blocks; the first boot checks every one) |
 | `dev_hdd0/linux/walnut-good/` | `/dev_hdd0/linux/walnut-good/` | a recovery copy of the boot files |
 | `dev_hdd1/kboot.conf` | `/dev_hdd1/kboot.conf` | Petitboot's `walnut` entry |
 | `dev_hdd1/linux/boot/` | `/dev_hdd1/linux/boot/` | the kernel, its arguments, the initramfs |
@@ -106,19 +122,39 @@ Choose either **Install A** (Internal HDD, default) or **Install B** (External U
 Walnut runs from a single stamped disk image file (`/dev_hdd0/linux/walnut.img`) residing inside GameOS's standard filesystem. Boot configuration files live on the small cache partition `dev_hdd1`. GameOS is not erased and no disk repartitioning is necessary.
 
 1. **Verify Free Space in GameOS**
-   - In the XMB, verify that your internal hard drive (`dev_hdd0`) has at least 18–20 GB of free space (16 GB for Walnut plus working margin).
+   - In the XMB, check that your internal hard drive has 17 GB free (13 GB for a `--size 12G` image; `Settings` -> `System Settings` -> `System Information`).
 2. **Ensure webMAN FTP Server is Active**
-   - Confirm webMAN MOD is loaded and FTP is enabled on your PS3. Note your console's local network IP address (e.g. displayed in webMAN setup or XMB Network Settings).
+   - Confirm webMAN MOD is loaded and its FTP server is on ([Before you start](BEFORE-YOU-START.md#4-set-up-webman-mod-the-ftp-server-and-the-fan)). Note your console's IP address: the XMB shows it under `Settings` -> `Network Settings` -> `Settings and Connection Status List`.
 3. **Run the PC Installer**
-   - On your PC (Linux, or WSL2 on Windows), get the release files into one directory (`DIR`) and check them: see [Getting the release](#getting-the-release) below.
-   - Run the PC installer:
+   - On your PC, get the release files and check them, as in [Getting the release](#getting-the-release) above. `DIR` is the unpacked folder, and you type the commands in it.
+   - How you start it depends on the PC. On Linux: `python3 walnut-install COMMAND ...` (or `./walnut-install`). On Windows: `py walnut-install COMMAND ...` in a Command Prompt in that folder (`py` comes with Python from python.org). macOS is untested. Everything below shows the Linux form. The installer prints its steps as `>> ...` and every refusal as one sentence starting `!! `, never a traceback.
+   - **First, look without touching anything.** This only reads from the PS3 and ends with "Nothing was written to the PS3.":
      ```bash
-     DIR/walnut-install internal [--size 16G] [--host PS3-IP]
+     python3 walnut-install check --host PS3-IP
      ```
-     - The installer uses the files next to it (`--release-dir` for others), checks every one against `SHA256SUMS`, and makes the stamped image on the fly, so it needs no 16 GiB on the PC. Without it, follow `README.TXT` in the archive.
-     - `--size 16G`: Total image size (default is 16 GiB: 15 GiB root filesystem + 1 GiB swap). Smaller sizes can be used on 40–80 GB internal drives.
-     - `--host PS3-IP`: The IP address of your PS3 on your local network.
-   - The installer streams the stamped disk image directly to `/dev_hdd0/linux/walnut.img`, uploads boot files and the rootfs tarball to `dev_hdd1:/linux/`, and configures `dev_hdd1:/kboot.conf`.
+     It shows webMAN's FTP greeting, the free space, what is on the PS3 already, and whether Walnut's menu entries and block map are there. If it can't connect, fix that first (see the failures below).
+   - Then the install:
+     ```bash
+     python3 walnut-install internal --host PS3-IP [--size 16G]
+     ```
+     - `--host PS3-IP`: The IP address of your PS3. You can leave it out when the environment variable `PS3_IP` is set. If webMAN's FTP server has a password, add `--password PASSWORD`.
+     - The installer connects to the PS3 first, then checks every file of the release against `SHA256SUMS` (about 25 seconds), then uploads (about 15 minutes over a cable, with a progress line). It makes the stamped image on the fly, so it needs no 16 GiB on the PC. `--dry-run` checks the release and prints the plan without contacting the PS3. Without the installer, follow `README.TXT` in the archive.
+     - `--size 16G`: Total image size (default is 16 GiB: 15 GiB root filesystem + 1 GiB swap). **The size is permanent**: the image can't be resized or moved later, short of reinstalling. The system itself takes about 3 GB, and the rest is room for games, so choose with the games you want in mind. Smaller sizes can be used on 40–80 GB internal drives; the free space needed is the image plus 1 GB.
+   - The installer streams the stamped disk image directly to `/dev_hdd0/linux/walnut.img`, uploads boot files and the rootfs tarball to `dev_hdd1:/linux/`, and configures `dev_hdd1:/kboot.conf`. It ends with "What to do next on your PS3".
+
+   **If it stops.** Each refusal says what to do. The common ones:
+
+   | It says | What to do |
+   |---|---|
+   | The PS3 didn't answer, or this PC can't reach it | Check the cable, that the PS3 is on and in the XMB with webMAN loaded, and the address. |
+   | The PS3 refused the connection on port 21 | Turn webMAN's FTP server on in its setup. |
+   | webMAN refuses FTP connections from this PC | Allow remote connections in webMAN's setup. |
+   | The FTP server refused the login | webMAN's FTP has a password: give it with `--password`. |
+   | The disk has less free space than needed | Free some space in GameOS, or pick a smaller image with `--size`. |
+   | The upload of the image stopped | Nothing was installed and GameOS's files are as they were. Check the cable and run the same command again with `--force` added. |
+   | The tar doesn't match `SHA256SUMS` | The download is damaged: download the release again. |
+
+   **`--force`.** There is no resume: an upload that stopped is run again, from the start, with `--force`. The installer also stops when the PS3 already has a Walnut: an unfinished upload, an upload never booted, a first boot that didn't finish, or an installed system. It says which. With `--force` it says exactly what it erases and asks you to type `yes`; anything else changes nothing. An installed Walnut is erased with your files in it, so update it with `sudo apt full-upgrade` on the PS3 instead, unless you mean to start over.
 4. **First Boot in Petitboot**
    - In GameOS, boot OtherOS to enter Petitboot.
    - Select the `walnut` entry from the Petitboot menu and press Enter.
@@ -130,6 +166,15 @@ Walnut runs from a single stamped disk image file (`/dev_hdd0/linux/walnut.img`)
      - Verifies SHA-256 and unpacks `rootfs.tar.xz`.
      - Cleans up temporary installation files and marks the install complete.
    - This process takes several minutes. Progress and verification steps are printed to the screen.
+6. **Keep a copy of the boot files (do this once it has booted)**
+   - GameOS can clear `dev_hdd1`. Walnut's boot menu entry, its kernel and the image's block map live there, so if that happens, Walnut no longer appears in Petitboot, and it won't boot even though the system inside the image is fine.
+   - Once Walnut has booted, go back to GameOS (reboot) and run on your PC:
+     ```bash
+     python3 walnut-install backup --host PS3-IP
+     ```
+     It copies those files into `walnut-backups/DATE-TIME/` in the folder you run it from. Take a **new** backup after each kernel update, because an update rewrites the boot files. Before the first boot there is nothing to back up yet, and the command says so.
+   - If `dev_hdd1` is cleared, run `python3 walnut-install repair --host PS3-IP`. It restores the newest backup, and only Walnut's missing files and menu lines, never another system's. It ends by telling you the next step: set the boot flag, pick `walnut` in Petitboot, and once Walnut runs, open a terminal and run `sudo ps3-update-kboot`, which writes the system's current kernel back (the backup's may be older). Then take a new backup.
+   - **Without a backup that holds the block map** (or with one taken before the first boot), there is no repair: the way back is a new install, which erases the Walnut system.
 
 ---
 
@@ -138,13 +183,15 @@ Walnut runs from a single stamped disk image file (`/dev_hdd0/linux/walnut.img`)
 If you prefer to keep your internal console drive untouched, you can install Walnut onto an external USB hard disk or high-speed flash drive (8 GB or larger).
 
 1. **Connect the USB Drive to Your PC**
-   - Identify the drive device node on your Linux PC (e.g. `/dev/sdX`).
+   - The USB install needs a **Linux PC**: it partitions and formats the disk with Linux's tools. On Windows or macOS, use the internal install. The disk must be at least 5 GiB (any disk sold as 8 GB or bigger); smaller ones are refused before anything is written.
 2. **Run the PC Installer**
    ```bash
-   DIR/walnut-install usb --disk /dev/sdX
+   python3 walnut-install usb
    ```
+   - It lists the USB disks it finds, each with its model and size (`1. /dev/sdb  Cruzer Blade  14.9 GiB`), and you type the number of the one to use. Or name it yourself with `--disk /dev/sdX`. `--dry-run` prints the plan and writes nothing.
+   - It then asks for your `sudo` password and for the disk's model name, typed out, as the last confirmation. Nothing skips that.
    > [!CAUTION]
-   > This command will partition and format `/dev/sdX`, completely erasing all data on that USB drive. Verify the drive device name carefully before confirming.
+   > This command will partition and format the disk you pick, completely erasing all data on that USB drive. Check the model and size in the list before you confirm.
 3. **Boot on the PS3**
    - Plug the prepared USB drive into any USB port on your PS3.
    - From GameOS, switch to OtherOS and enter Petitboot.
@@ -156,15 +203,37 @@ If you prefer to keep your internal console drive untouched, you can install Wal
 
 When Walnut Linux boots for the first time, it automatically launches the `walnut-firstboot` setup wizard on the console screen (`tty1`).
 
-Ensure your USB keyboard is connected, then follow the on-screen prompts:
+Make sure your USB keyboard is connected, then follow the screens. Each one after the first has a **Back** button that returns to the one before.
 
-1. **User Account**: Enter your desired username (regular user account) and set a password. The user is automatically granted administrative privileges (`sudo`) and added to the required hardware access groups (`video`, `render`, `audio`, `input`).
-2. **Hostname**: Choose a system hostname (default: `walnut`).
-3. **Timezone**: Select your local timezone (default: `UTC`).
-4. **SSH Server**: Choose whether to enable the OpenSSH server. For security, SSH is **disabled by default**.
-5. **System Clock Check**: The wizard checks your system clock against the release build date. Because the PS3 real-time clock under Linux does not persist offsets to flash without GameOS, an incorrect clock can break package manager signature verifications. If the clock is in the past, the wizard prompts you to set the current date and time.
+1. **Keyboard**: pick your keyboard's layout (English US or UK, German, French, Spanish, Italian, or any other from "Another layout..."). <!-- held: console-setup's boot cost (docs/TESTS.md) -->The screen switches to it at once, so you type your password the same way here and on the desktop.<!-- /held -->
+2. **Your account**: a user name (2 to 32 characters: lowercase letters, digits, `-` and `_`, starting with a letter), then the password twice. This user can run commands as administrator (`sudo`) and use the graphics, sound and controllers.
+3. **Computer name**: the console's name on your network (default `walnut`).
+4. **Time zone**: your region, then the city in your time zone, or UTC (the default).
+5. **Clock**: asked only when the console's clock is earlier than this release's build date. The PS3's clock isn't kept between starts without GameOS, and a wrong clock makes updates and downloads fail. Choose to set the date and time (in your time zone), or to keep the clock.
+6. **SSH**: logins from other computers on your network. It is off unless you turn it on here.
 
-Once the wizard completes, system services initialize and the graphical desktop (Openbox) starts automatically.
+Then the setup applies everything and the graphical desktop (Openbox) starts. To change the keyboard layout later, run `sudo dpkg-reconfigure keyboard-configuration` in a terminal, then `sudo udevadm trigger --subsystem-match=input --action=change` so the desktop takes it (unplugging the keyboard and plugging it back in does the same).
+
+### First steps
+
+The desktop is up. Three things get you to a game.
+
+1. **Plug in the controller once.** Connect your DualShock 3 to a USB port with its cable. Outside
+   games the sticks move the pointer and the buttons click, so it works at once as a mouse. Plugging it in
+   also pairs it with the PS3's Bluetooth: after that you can unplug it, and the PS button connects it
+   wirelessly. The pad is for games and as a spare pointer; the keyboard and mouse stay your main input.
+2. **Open Walnut Games.** Click its icon in the panel (a launcher next to the menu button), or find `Walnut Games` in the menu. It lists the games Walnut can install, each with a
+   medal for how well it runs: Platinum is the best (a score of 90 or more out of 100: awesome), then
+   Gold, Silver, Bronze, Rust and Scrap, and Untested for games nobody has played on Walnut yet. The game
+   data comes over the network, so the cable must be plugged in.
+3. **Install a game and start it.** Set the `Medal` filter at the top to `Platinum` for a first
+   try, click a game's card to open its details on the right, and press **Install**. A progress line
+   appears at the bottom of the window. When it ends, the button reads **Play**; press it. The game
+   starts full screen, and when you quit it, the desktop comes back.
+
+Walnut ships no games
+preinstalled, and commercial game data (such as Quake's) is not offered: see
+[Hardware compatibility & limits](#9-hardware-compatibility--limits).
 
 ---
 
@@ -184,7 +253,7 @@ Updating Walnut Linux packages:
    - Kernel packages automatically detect your boot configuration:
      - On internal installs, boot files update on `dev_hdd1`.
      - On USB installs, boot files update on the USB drive.
-   - The bootloader configuration automatically keeps the previous working kernel as **`walnut-prev`** in Petitboot. If an updated kernel fails to boot, reboot and select `walnut-prev` to return to your working system.
+   - The bootloader configuration automatically keeps the previous working kernel as **`walnut-prev`** in Petitboot from the first kernel update on (a fresh install has `walnut` and `walnut-safe` only). If an updated kernel fails to boot, reboot and select `walnut-prev` to return to your working system, or `walnut-safe`.
 
 ---
 
@@ -199,24 +268,21 @@ Updating Walnut Linux packages:
 - Every reboot from Linux automatically starts GameOS (XMB).
 
 ### Recovery via Petitboot
-- **Rescue Shell**: If a kernel boot or filesystem check fails in early boot, the initramfs drops to a rescue shell and displays a framed message explaining the cause. To reboot from the rescue shell, type:
+- **Safe settings first**: if the system stops early in the boot with the usual kernel, turn the console off by holding the power button, set the boot flag again (the console starts GameOS) and pick the safe entry in Petitboot: **`walnut-safe`** for the internal install, **`walnut-usb-safe`** for a USB install (after its first kernel update, the kernel's release with `-safe` at its end). It is the same kernel with conservative settings (today: without the PS3's seventh SPE), and the installers write it from the first boot. Petitboot remembers the entry you picked last, so pick the usual entry again once the problem is fixed.
+- **Rescue shell**: If a kernel boot or filesystem check fails in early boot, the initramfs drops to a rescue shell and displays a framed message explaining the cause. To reboot from the rescue shell, type:
   ```sh
   reboot -f
   ```
-  Then in Petitboot, choose the fallback kernel entry `walnut-prev`.
-- **Safe settings**: if the system stops early in the boot with the usual kernel, turn the console off by holding the power button and pick the safe entry in Petitboot: **`walnut-safe`** for the internal install, **`walnut-usb-safe`** for a USB install (after its first kernel update, the kernel's release with `-safe` at its end). It is the same kernel with conservative settings (today: without the PS3's seventh SPE), and the installers write it from the first boot. Petitboot remembers the entry you picked last, so pick the usual entry again once the problem is fixed.
+  The console then starts GameOS: set the boot flag again, and in Petitboot choose `walnut-safe`. After the first kernel update there is also `walnut-prev`, the previous kernel; a fresh install does not have it yet.
+- **No `walnut` entry in Petitboot**: GameOS may have cleared `dev_hdd1`. Run `walnut-install repair` on your PC from a backup, as described under [Keep a copy of the boot files](#install-a-internal-hdd-default--recommended). Without a backup holding the block map, the only way back is a new install.
 - **Editing Kernel Parameters**: In the Petitboot menu, highlight any boot entry and press `e` to edit its command line. You can append maintenance parameters (such as `init=/bin/sh` for emergency recovery). Note that the root account is locked by default for security, so system repairs should be performed using standard recovery steps or via sudo credentials.
 
 ### Uninstallation
-Walnut's internal install is completely self-contained. To remove Walnut entirely from your console:
-1. Boot into GameOS (XMB).
-2. Connect to the PS3 over FTP (via webMAN MOD or multiMAN) or use a GameOS file manager.
-3. Delete the following files and directories:
-   - `/dev_hdd0/linux/walnut.img` (the virtual disk image)
-   - `/dev_hdd0/linux/walnut-mirror/` (if present)
-   - `/dev_hdd1/linux/`
-   - `/dev_hdd1/kboot.conf`
-4. GameOS remains completely untouched, and all allocated space on `dev_hdd0` and `dev_hdd1` is immediately reclaimed.
+To remove an internal install, run on your PC, with the PS3 in GameOS and webMAN's FTP server on:
+```bash
+python3 walnut-install uninstall --host PS3-IP
+```
+It lists what it removes (Walnut's own lines of `kboot.conf`, its kernels and boot files, `/dev_hdd1/linux/walnut/`, the install's files, `/dev_hdd0/linux/walnut-good/` and the image), warns that this erases the Walnut system including your files in it, and asks you to type `yes`. GameOS's files and any other system's menu entries stay. A USB install is removed by reformatting the USB disk.
 
 ---
 

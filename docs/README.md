@@ -49,7 +49,8 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [WALNUT-SERVER.md](WALNUT-SERVER.md) | walnut.nanobyte.dev's containers, and why concurrent uploads, publishes and ccache writes can't break anything |
 | [release/ALPHA.md](release/ALPHA.md) | Walnut 0.1-alpha, the first public release: plan, milestones M0-M9, the review's blockers, cuts, verification |
 | [release/TESTING-0.1.md](release/TESTING-0.1.md) | Testing the nightlies before 0.1.0: feedback from the PS3 and what was done about each |
-| [INSTALL.md](INSTALL.md) | Installing Walnut on a PS3 for players: the risks, what the console needs first (CFW, OtherOS++, webMAN's fan setting, an XMB backup), the internal disk image or a USB disk, the first-boot wizard, updates, returning to GameOS, recovery and uninstalling |
+| [BEFORE-YOU-START.md](BEFORE-YOU-START.md) | Getting a PS3 ready for Walnut: model and firmware check, the flash backup and its check, CFW and OtherOS++ (guides linked, nothing hosted), the Petitboot file and its checksum, webMAN's FTP and fan settings, switching between GameOS and Walnut, what to have |
+| [INSTALL.md](INSTALL.md) | Installing Walnut on a PS3 for players: the risks, the short list of what to have first (linking BEFORE-YOU-START.md), the internal disk image or a USB disk, the first-boot wizard, first steps with the pad and Walnut Games, updates, returning to GameOS, recovery and uninstalling |
 | [DEV-SETUP.md](DEV-SETUP.md) | Connecting a PC to a PS3 for development, by hand: SSH, the key, the host key, passwordless sudo (what each grants and how to undo it), the optional walnut-dev package, tools/ps3 doctor |
 | [IMAGE-DIFF.md](IMAGE-DIFF.md) | A fresh image compared with the live PS3 (2026-10-16): what a reimage would lose |
 

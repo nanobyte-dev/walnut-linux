@@ -2,7 +2,8 @@
 
 > **Status: Walnut 0.1.0, an alpha, is out** (2026-10-23). It has been tested on one console. Download it
 > from [walnut.nanobyte.dev/download/latest/](https://walnut.nanobyte.dev/download/latest/) and follow
-> [docs/INSTALL.md](docs/INSTALL.md).
+> [docs/INSTALL.md](docs/INSTALL.md). Before you install, [docs/BEFORE-YOU-START.md](docs/BEFORE-YOU-START.md)
+> shows how to get the console ready (custom firmware, OtherOS++, webMAN MOD, a flash backup).
 
 **Walnut Linux** is a modern Debian-based Linux distribution (ppc64 big-endian) for the Sony PlayStation 3, featuring native 3D graphics acceleration on the RSX GPU via our `ps3rsx` kernel driver and Mesa nv30.
 
