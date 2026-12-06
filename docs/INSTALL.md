@@ -7,7 +7,7 @@
 ## 1. Risk Statement & Alpha Notice
 
 > [!WARNING]
-> Walnut Linux is currently in **public alpha** (`0.1-alpha`).
+> Walnut Linux is in **public alpha**: the current release is 0.1.0.
 >
 > To date, this software has been tested on **only one console**: a PS3 Slim CECH-20xx (NOR flash model). While other Custom Firmware (CFW)-compatible PS3 models (Fat models and early Slims) are architecturally compatible, they remain untested by our team.
 >
@@ -44,8 +44,8 @@ Follow these prerequisites strictly in order before beginning installation:
    - Walnut's kernel includes an in-kernel write guard that restricts Linux disk writes strictly to Walnut's own disk image file, leaving GameOS partitions protected. Taking an XMB backup first ensures you are protected against accidents.
 8. **USB Keyboard and Mouse**
    - A standard USB keyboard is required for the initial setup wizard and rescue shell. A USB mouse is recommended for the desktop environment.
-9. **Wired Ethernet Connection**
-   - A wired Ethernet connection to your local network is strongly recommended for the internal install. Transferring the ~16 GiB disk image over FTP takes approximately 12–15 minutes on a wired connection.
+9. **A Network Cable to the PS3**
+   - Walnut can't use the console's built-in Wi-Fi: under OtherOS++ the hypervisor keeps the Wi-Fi chip. The cable is needed for the internal install (the ~16 GiB image takes 14 to 16 minutes to upload over it) and afterwards, for Walnut Games and updates.
 
 ---
 

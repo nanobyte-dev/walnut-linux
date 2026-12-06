@@ -1,7 +1,8 @@
 # Walnut Linux
 
-> **Status: 0.1-alpha in preparation, not released yet.** The install guide is written; the downloads and
-> the package repository at walnut.nanobyte.dev come with the release.
+> **Status: Walnut 0.1.0, an alpha, is out** (2026-10-23). It has been tested on one console. Download it
+> from [walnut.nanobyte.dev/download/latest/](https://walnut.nanobyte.dev/download/latest/) and follow
+> [docs/INSTALL.md](docs/INSTALL.md).
 
 **Walnut Linux** is a modern Debian-based Linux distribution (ppc64 big-endian) for the Sony PlayStation 3, featuring native 3D graphics acceleration on the RSX GPU via our `ps3rsx` kernel driver and Mesa nv30.
 
@@ -18,7 +19,7 @@ Walnut provides a lightweight desktop environment tailored to the console's 256 
   - **Internal install**: dev_hdd0 / dev_hdd1 via Petitboot and webMAN.
 - **Input**: USB keyboard and mouse (required for setup and desktop). DualShock 3 controllers are supported via USB and Bluetooth.
 - **Display**: HDMI or AV Multi-Out (1080p, 720p, or SD).
-- **Network**: Wired Ethernet (recommended) or Wi-Fi.
+- **Network**: a network cable to the PS3. Walnut can't use the console's built-in Wi-Fi (under OtherOS++ the hypervisor keeps the Wi-Fi chip), so the cable is needed for the install and afterwards, for games and updates.
 
 ---
 
@@ -66,7 +67,7 @@ See [docs/games/README.md](docs/games/README.md) for detailed benchmarks, logs, 
 ## Installation
 
 > [!NOTE]
-> Public release packages and pre-built image links will be available at `walnut.nanobyte.dev` (release candidate placeholder).
+> The current release is at [walnut.nanobyte.dev/download/latest/](https://walnut.nanobyte.dev/download/latest/): the archive, its checksums (SHA256SUMS) and their signature (SHA256SUMS.asc).
 
 See [docs/INSTALL.md](docs/INSTALL.md) for detailed installation instructions:
 1. **Prerequisites**: Ensure CFW and OtherOS++ are active and a NOR/NAND backup is stored safely off-console.

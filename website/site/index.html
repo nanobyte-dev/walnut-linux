@@ -20,7 +20,7 @@
     <main>
       <section class="status-panel" aria-labelledby="status-heading">
         <h2 id="status-heading">Status</h2>
-        <p><strong>0.1-alpha is in preparation and not released yet.</strong></p>
+        <p><strong>Walnut 0.1.0, an alpha, is out.</strong> Its files are under Downloads below.</p>
         <p>This alpha has been tested on only one console, a PlayStation 3 Slim (CECH-20xx, NOR flash model). Expect rough edges.</p>
       </section>
 
@@ -54,7 +54,7 @@
           <li>A verified NOR or NAND flash backup saved safely off the console before modifying partitions or installing OtherOS++.</li>
           <li>webMAN MOD installed in GameOS for FTP file transfers and thermal fan control.</li>
           <li>A standard USB keyboard and mouse for setup and navigation.</li>
-          <li>A wired Ethernet connection for the internal disk install.</li>
+          <li>A network cable to the PS3. Walnut can't use the console's built-in Wi-Fi, so it needs the cable for the install and afterwards, for games and updates.</li>
         </ul>
         <p>We host no firmware, keys, or PUP update files.</p>
         <p>Read the <a href="https://github.com/nanobyte-dev/walnut-linux/blob/main/docs/INSTALL.md">installation guide on GitHub</a> before beginning.</p>
@@ -97,12 +97,12 @@
 
         <h3>Example Sources Line</h3>
         <pre><code>deb [signed-by=/usr/share/keyrings/walnut-archive.gpg] https://walnut.nanobyte.dev/apt stable main</code></pre>
-        <p>The system image sets up this configuration automatically. This line is provided for manual inspection.</p>
+        <p>The installer runs on a Linux PC and uploads Walnut to the PS3 over the network in about 15 minutes; the first boot on the console finishes the install. The <a href="https://github.com/nanobyte-dev/walnut-linux/blob/main/docs/INSTALL.md">installation guide</a> goes through it step by step.</p>
       </section>
 
       <section class="section" aria-labelledby="downloads-heading">
         <h2 id="downloads-heading">Downloads</h2>
-        <p>Release disk images, kernels, and installers will be available in <a href="download/">/download/</a> with the release.</p>
+        <p>The current release (0.1.0) is in <a href="download/latest/">download/latest/</a>: the archive, its checksums (SHA256SUMS) and their signature (SHA256SUMS.asc). <a href="download/nightly/">download/nightly/</a> holds daily test images, which nobody has checked on a console: start with the release.</p>
       </section>
 
       <section class="section" aria-labelledby="credits-heading">
