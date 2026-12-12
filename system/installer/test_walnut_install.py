@@ -3,7 +3,7 @@
 
 Unit tests with no root permissions, no real block devices, and no real network: the PS3 is FakeConsole, a
 model of webMAN MOD's FTP server (its replies as webMAN's include/ftp.h writes them) that the installer's own
-ftplib sessions talk to, and the free space comes from a synthetic LIST trailer. Any other network connection
+ftplib sessions talk to, and the free space comes from a LIST trailer a console sent. Any other network connection
 fails the test that made it. Runs on Linux and Windows; the USB install's tests are Linux only (it partitions
 with Linux's tools).
 """
@@ -41,11 +41,11 @@ linux_only = unittest.skipUnless(LINUX, "the USB install is Linux only")
 GIB = 1 << 30
 MIB = 1 << 20
 
-# SYNTHETIC fixture: the last line of webMAN's reply to a LIST of /dev_hdd0, written from include/ftp.h (the LIST
-# command: "%d [%s] [%s %s]" with free_size() and the temperatures; webMAN-MOD 9e2952e1). Replace it with the
-# line `walnut-install check --host IP --save-trailer FILE` saves from a console (docs/TESTS.md), and note the
-# webMAN version it came from here.
-LIST_REPLY = "226 [/dev_hdd0] [ 101.4 GB free CPU: 62C | RSX: 58C]"
+# The last line of webMAN's reply to a LIST of /dev_hdd0, as a console sent it: saved by `walnut-install check
+# --host IP --save-trailer FILE` on 2026-12-12 from webMAN MOD 1.47.50c ("220 webMANftpd 1.47.50c MOD [NTFS:0]").
+# The path ends in a slash there, and the free space is the disk's (a 1 TB SSD in that console).
+LIST_REPLY = "226 [/dev_hdd0/] [ 589.4 GB free CPU: 66C | RSX: 66C]"
+WELCOME = "220 webMANftpd 1.47.50c MOD [NTFS:0]"
 
 
 def make_tar_xz(path, filenames_and_contents):
@@ -124,7 +124,7 @@ class FakeConsole:
     an int (the image's size only). LOG records every command; WRITES the ones that change something."""
     WRITES = ("STOR", "DELE", "RNFR", "RNTO", "MKD", "RMD", "APPE")
 
-    def __init__(self, fs=None, welcome="220 webMAN ftpd 1.47.48", list_reply=LIST_REPLY):
+    def __init__(self, fs=None, welcome=WELCOME, list_reply=LIST_REPLY):
         self.fs = dict(fs or {})
         self.dirs = {"/", "/dev_hdd0", "/dev_hdd1"}
         self.welcome = welcome
@@ -1046,7 +1046,7 @@ class TestInternalInstall(InternalCase):
         self.assertIn("walnut='/linux/boot/vmlinux-6.12.111+ps3.648 ", c.fs["/dev_hdd1/kboot.conf"].decode())
         self.assertIn("/dev_hdd1/linux/install/install.conf", c.fs)
         self.assertEqual([w for w in c.writes() if w[0] == "STOR"][-1][1], "/dev_hdd1/linux/install/install.conf.tmp")
-        self.assertIn("Free space on the PS3's internal disk: 101 GB; this install needs 2 GB", out)
+        self.assertIn("Free space on the PS3's internal disk: 589 GB; this install needs 2 GB", out)
         self.assertIn(("LIST", "/dev_hdd0"), c.log)
 
     def test_connects_before_the_local_checks(self):
@@ -1238,7 +1238,7 @@ class TestInternalInstall(InternalCase):
         """M5: refused with the numbers when short; an unknown free space is a warning; under --force the old
         image's size counts as free (STOR truncates it first)"""
         def trailer(n):
-            return "226 [/dev_hdd0] [ %s free CPU: 62C | RSX: 58C]" % n
+            return "226 [/dev_hdd0/] [ %s free CPU: 66C | RSX: 66C]" % n
         c = FakeConsole(list_reply=trailer("1.9 GB"))
         rc, out = self.install(c)
         self.assertIn("The PS3's internal disk has 1 GB free and Walnut needs 2 GB (the 1 GB image and 1 GB to spare)",
@@ -1277,7 +1277,7 @@ class TestInternalInstall(InternalCase):
 class TestFreeSpaceParsing(unittest.TestCase):
     def test_list_reply(self):
         f = walnut_install.free_from_list_reply
-        self.assertEqual(f(LIST_REPLY), 101 * GIB)
+        self.assertEqual(f(LIST_REPLY), 589 * GIB)
         self.assertEqual(f("226 [/dev_hdd0] [ 1,862.3 GB free CPU: 60C | RSX: 55C]"), 1862 * GIB)
         self.assertEqual(f("226 [/dev_hdd0] [ 17.10 GB free CPU: 60C | RSX: 55C]"), 17 * GIB)   # the digit isn't a fraction
         self.assertEqual(f("226 [/dev_hdd0] [ 812.3 MB free CPU: 60C | RSX: 55C]"), 812 << 20)
@@ -1310,9 +1310,9 @@ class TestCheck(InternalCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(c.writes(), [])
         self.assertEqual({cmd for cmd, _ in c.log} - set(c.reads), set())   # FTP reads, nothing else
-        self.assertIn("FTP server: 220 webMAN ftpd 1.47.48", out)
+        self.assertIn("FTP server: " + WELCOME, out)
         self.assertIn("webMAN's reply to a listing of /dev_hdd0: " + LIST_REPLY, out)
-        self.assertIn("Free space on the internal disk: 101 GB", out)
+        self.assertIn("Free space on the internal disk: 589 GB", out)
         self.assertIn("Installing again (with --force) replaces the 1 GB image there and needs 16 GB more free for a "
                       "16 GB image: there is enough.", out)
         self.assertIn("On the PS3: an installed Walnut system (1 GB image).", out)
@@ -1336,7 +1336,7 @@ class TestCheck(InternalCase):
         self.assertEqual(c.writes(), [])
         with open(f, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), LIST_REPLY + "\n")
-        self.assertEqual(walnut_install.free_from_list_reply(LIST_REPLY), 101 * GIB)
+        self.assertEqual(walnut_install.free_from_list_reply(LIST_REPLY), 589 * GIB)
 
 
 class TestBackupRepair(InternalCase):

@@ -8,7 +8,7 @@
   Walnut on a USB drive.
 - It then covers the first-boot setup, updates, returning to GameOS, recovery, removal and troubleshooting.
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-12.
 
 > [!NOTE]
 > This guide describes the installer and the first-boot setup as they are in the repository now, and they
@@ -38,7 +38,8 @@ short, you need:
 - a CFW-capable PS3 with custom firmware (tested on Evilnat 4.92), and a checked, backed-up copy of its
   flash;
 - webMAN MOD with its FTP server on and the fan on SYSCON (automatic) or at least 60%;
-- OtherOS++ installed with xai_plugin's `Install OtherOS`, and no OtherOS HDD region (see below);
+- OtherOS++ installed with xai_plugin (`Resize VFLASH/NAND Regions`, then `Install Petitboot`), and no
+  OtherOS HDD region (see below);
 - a backup of GameOS made with the XMB's Backup Utility;
 - a network cable to the PS3 (there is no Wi-Fi under OtherOS++);
 - a PC with Python 3.8 or newer (Linux; on Windows `py walnut-install` works too; macOS is untested);
@@ -49,7 +50,7 @@ short, you need:
 > **Don't create an OtherOS HDD region.** Many generic OtherOS++ guides continue with a step that
 > creates or resizes a region on the hard disk for Linux. That step erases GameOS's disk. Walnut lives in
 > a file inside GameOS's own filesystem, so it needs no region and no repartitioning. On NAND consoles
-> (Fat `CECH-A` to `CECH-G`), `Install OtherOS` itself writes the flash chip, and we have not tested it
+> (Fat `CECH-A` to `CECH-G`), the OtherOS install itself writes the flash chip, and we have not tested it
 > there: see [Before you start](BEFORE-YOU-START.md#5-install-otheros-and-petitboot).
 
 This project hosts no firmware files, CFW packages (PUPs), encryption keys or proprietary Sony software,
@@ -61,8 +62,7 @@ and links to nothing illegal.
 
 GameOS (the XMB) is the console's default system. Walnut starts only when you ask for it:
 
-1. In the XMB, open `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` -> `Set OtherOS Boot
-   Flag`. The console restarts into Petitboot.
+1. In the XMB, open `Custom Firmware Tools` -> `OtherOS Tools` -> `Set OtherOS Boot Flag`. The console restarts into Petitboot.
 2. Petitboot is a menu on a dark blue background, driven with the arrow keys of your USB keyboard. It
    lists the boot entries it finds (`walnut`, `walnut-safe`, or `walnut-usb` for a USB install). It
    **waits for you**: it doesn't start an entry until you press Enter, and it highlights the entry you

@@ -10,10 +10,10 @@ Related pages: [THERMAL.md](THERMAL.md) for temperatures and the fan, [GAMEOS-HD
 |---|---|
 | Model | CECH-20xx (DYN-001, the first Slim), a NOR console; PyPS3checker reports "Matching SKU: CECH-20xxx (DYN-001)" |
 | Firmware | 4.92 CEX Cobra 8.5D (Evilnat). ros0 is 4.92 Evilnat, ros1 is 4.75 CEX (FERROX-based), the bank left over from an earlier install |
-| webMAN | MOD 1.47.48, at http://192.0.2.76/ |
+| webMAN | MOD 1.47.50c, at http://192.0.2.76/ |
 | Flash | one 16 MB NOR (Samsung K8Q2815UQB, Macronix MX29GL128E or Spansion S29GL128P) |
 | SYSCON | SW2-301 (Sherwood family, NEC/Renesas 78K0R core, D79F0086, LQFP-128), firmware 1.11.0, patch 0832 |
-| OtherOS++ | xai_plugin "Install OtherOS": VFLASH regions resized, Petitboot (NOR image) in VFLASH region 5 |
+| OtherOS++ | xai_plugin's "Resize VFLASH/NAND Regions", then "Install Petitboot" (2026-10-13): VFLASH regions resized, Petitboot (NOR image) in VFLASH region 5 |
 | Internal disk | an upgraded SSD, not the stock 2.5" HDD ([GAMEOS-HDD.md](GAMEOS-HDD.md) has the details) |
 | Screen | the maintainer's console has a Logitech BRIO webcam pointed at the monitor (a contributor's setup needs none: the screenshots from the harness are the picture check). HDMI capture is blocked by HDCP in the XMB |
 | USB disk | AXAGON adapter, JMicron JMS567 (152d:0567): Bulk-Only Transport only, at USB 2 speed, queue depth 1 |
@@ -28,7 +28,7 @@ This part changes the risk picture. The sources are psdevwiki, consolemods and x
 
 - The 16 MB NOR holds the flash header and region table, `asecure_loader` (metldr), eEID, cISD, cCSD, the revoke lists, **ros0 and ros1** (CoreOS: lv0, lv1, lv2 and friends, 7 MB each), cvtrm, CELL_EXTNOR_AREA, CRL/DRL and, in the last 256 KB, **bootldr**. Several of these are per-console.
 - `dev_flash`, `dev_flash2` (xRegistry), `dev_flash3` and the OtherOS area are not in the NOR. On NOR consoles they live in VFLASH, a region of the internal disk. That is why a NOR console asks for a firmware reinstall from USB after a disk swap and a NAND console does not.
-- xai_plugin's "Install OtherOS" on NOR rewrites the VFLASH partition table and writes the OS area header, the boot flag and the Petitboot image into VFLASH region 5. "Set OtherOS/GameOS Boot Flag" rewrites the same OS area header.
+- xai_plugin's OtherOS install on NOR ("Resize VFLASH/NAND Regions" and "Install Petitboot" in Evilnat 4.92's menu, one "Install OtherOS" item in the plugin's published source) rewrites the VFLASH partition table and writes the OS area header, the boot flag and the Petitboot image into VFLASH region 5. "Set OtherOS/GameOS Boot Flag" rewrites the same OS area header.
 - So, as far as we can tell, nothing in this project has written the NOR chip. The OtherOS++ install, the region resize and every session's boot flag went to the SSD.
 - The SYSCON EEPROM holds what the NOR does not: which ROS bank is active, the per-bank revoke flags, the SPU count, product and recovery flags, the error log, the thermal (fan) config and the SYSCON firmware patch. On a Sherwood the EEPROM is virtualized inside the SoC's own flash (0x8000 bytes on SW2), with no external chip.
 

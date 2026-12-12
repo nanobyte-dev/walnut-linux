@@ -63,8 +63,7 @@ mean to start over.
 
 ## 4. First boot
 
-On the console, in the XMB, open `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` ->
-`Set OtherOS Boot Flag`. The console restarts into Petitboot, the boot menu on a dark blue background. Pick
+On the console, in the XMB, open `Custom Firmware Tools` -> `OtherOS Tools` -> `Set OtherOS Boot Flag`. The console restarts into Petitboot, the boot menu on a dark blue background. Pick
 `walnut` with the keyboard (`walnut-usb` for a USB install) and press Enter: Petitboot waits until you do.
 
 On an internal install, the first boot unpacks the system: it takes several minutes and prints its

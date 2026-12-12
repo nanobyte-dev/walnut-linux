@@ -86,7 +86,8 @@ INSTALL ON THE INTERNAL DISK BY HAND (any FTP client, e.g. FileZilla; binary mod
   9. Last, upload dev_hdd1/linux/install/install.conf to /dev_hdd1/linux/install/install.conf. The
      first boot installs only when it finds this file, so an upload that stopped halfway never
      installs anything.
- 10. Boot OtherOS (fan setting first, see above) and pick "walnut" in Petitboot. The first boot
+ 10. Set the OtherOS boot flag (fan setting first, see above): in the XMB, Custom Firmware Tools,
+     OtherOS Tools, Set OtherOS Boot Flag. Then pick "walnut" in Petitboot. The first boot
      checks every block of the image, formats it and unpacks the system (several minutes), then asks
      for your user name and password.
 

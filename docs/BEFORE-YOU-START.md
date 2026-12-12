@@ -7,7 +7,7 @@ OtherOS++ and Petitboot, learn how to switch between GameOS and Walnut, and back
 with "You're ready when ...". At the end you have a console that [INSTALL.md](INSTALL.md) can
 install onto. Read it before your first install.
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-12.
 
 Walnut runs on a PS3 that already has custom firmware, OtherOS++ and webMAN MOD. This page comes before
 [INSTALL.md](INSTALL.md), which covers the install itself. Allow an evening for this page if the console
@@ -78,7 +78,8 @@ have no copy, nothing can restore it. So you take a dump (a copy of the whole ch
 to it, and you check the dump.
 
 1. Dump the flash to a USB stick by the method your CFW guide (step 3) describes. The guides put this
-   before any flashing, and on the CFW that includes xai_plugin it is the `Dump Flash` item.
+   before any flashing. On a CFW that includes xai_plugin, it is `Custom Firmware Tools` -> `Dump Tools`
+   -> `Dump Flash`.
 2. Check the dump on your PC with PyPS3checker, a free tool from the PS3 community. It is a Python
    script: get it from its [GitHub project](https://github.com/littlebalup/PyPS3tools) (the
    `PyPS3checker` folder; Windows users can take the standalone package there), then run:
@@ -122,9 +123,9 @@ firmware's version (for example 4.92 Evilnat) and `Custom Firmware Tools` is in 
 webMAN MOD is a plugin that usually comes with Evilnat. If your CFW lacks it, take it from its
 [GitHub releases](https://github.com/aldostools/webMAN-MOD/releases). Walnut needs two of its settings.
 
-Open webMAN's setup page. On the console, that is the `webMAN Setup` entry in the XMB; from your PC
-it is `http://PS3-IP/setup.ps3` in a browser, with the console's IP address (find it in the XMB under
-`Settings` -> `Network Settings` -> `Settings and Connection Status List`). Then:
+Open webMAN's setup page. On the console, that is the `PS3 webMAN [Setup]` entry in the XMB's Game
+column; from your PC it is `http://PS3-IP/setup.ps3` in a browser, with the console's IP address (find it
+in the XMB under `Settings` -> `Network Settings` -> `Settings and Connection Status List`). Then:
 
 1. **FTP.** The installer uploads through webMAN's FTP server. Leave the box
    **"Disable FTP service"** unticked, and the FTP port at 21. Leave
@@ -160,9 +161,10 @@ that comes with Evilnat does the install, and it needs one file from you: the Pe
    refuses a different file.
 2. Copy it to the **top folder** of your FAT32 USB stick, with exactly that name, and plug the stick into
    the PS3. xai_plugin looks for it there.
-3. In the XMB, open `Custom Firmware Tools` -> `Hard Ware Information / OtherOS` -> `Install OtherOS`.
-   It resizes the console's internal flash storage and installs Petitboot. Wait for its "finished"
-   message, and don't switch the console off meanwhile.
+3. In the XMB, open `Custom Firmware Tools` -> `OtherOS Tools` and run two items, one after the other:
+   first `Resize VFLASH/NAND Regions`, which makes room in the console's internal flash storage, then
+   `Install Petitboot`. Wait until each one says it is done, and don't switch the console off meanwhile.
+   Some xai_plugin versions have a single `Install OtherOS` item instead, which does both.
 
 > [!CAUTION]
 > **Don't create an OtherOS HDD region.** Many OtherOS++ guides continue after this step with creating or
@@ -178,15 +180,19 @@ a NAND console. Its MD5 must be `6b98e0ac2413cb77659179468f6ad0b5` (the plugin c
 chip itself, which is why the backup in step 2 comes first. Follow the xai_plugin project and its
 community instructions, and ask for help there before you go on if anything differs.
 
-You're ready when `Install OtherOS` has reported success, and the XMB's OtherOS boot flag item (see
-below) starts Petitboot: a menu on a dark blue background, with no entry for Walnut yet.
+You're ready when `Install Petitboot` (or `Install OtherOS`) has reported success, and the XMB's OtherOS
+boot flag item (see below) starts Petitboot: a menu on a dark blue background, with no entry for Walnut
+yet.
 
 ## 6. Switching between GameOS and Walnut
 
 GameOS (the XMB) is what the console starts by default, and Walnut is the exception you ask for.
 
-- To start Linux, set the OtherOS boot flag in the XMB: `Custom Firmware Tools` -> `Hard Ware
-  Information / OtherOS` -> `Set OtherOS Boot Flag`. The console restarts into Petitboot.
+- To start Linux, set the OtherOS boot flag in the XMB: `Custom Firmware Tools` -> `OtherOS Tools` ->
+  `Set OtherOS Boot Flag`. The console restarts into Petitboot.
+- The same menu's `Set GameOS Boot Flag` sets the flag back to GameOS. You don't normally need it,
+  since the flag lasts one start; xai_plugin's README says it fixes PS2 games that don't load while the
+  OtherOS flag is set.
 - The flag works for one start. After a reboot or shutdown from Linux the console is back in GameOS. To
   run Walnut again, set the flag again.
 - **Petitboot waits for you.** It shows the list of entries and waits until you press Enter on one; it

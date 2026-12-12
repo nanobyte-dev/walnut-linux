@@ -75,5 +75,5 @@ From webMAN MOD's source (aldostools/webMAN-MOD at 9e2952e1):
 
 `python3 -I system/installer/test_walnut_install.py` (`tools/run-tests.sh --only walnut-install`). The PS3 is
 a model of webMAN's FTP server (`FakeConsole`) that the installer's own `ftplib` sessions talk to; its `LIST`
-trailer is a synthetic fixture, to be replaced by the line `check --save-trailer` captures from a console. No
+trailer and greeting are the ones a console sent (webMAN MOD 1.47.50c, saved by `check --save-trailer`). No
 root, no block device, no network: any other connection is refused and fails the test that made it.
