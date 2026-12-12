@@ -2211,7 +2211,7 @@ kind = "run"
 title = "Kernel .1529, ps3rsx 0.1534 (V2 sealed swap), Mesa ps3.1508: Mesa's disk shader cache cold, primed and warm"
 date = 2026-11-14
 runs = 9
-tested = "Mesa's disk shader cache (Mesa 0039, the SHADERCACHE token: `cold` empties the cache, `prime` fills it, `warm` uses it) on OpenArena gl2min and BananaBread, for the level load time."
+tested = "Mesa's disk shader cache (the SHADERCACHE token: `cold` empties the cache, `prime` fills it, `warm` uses it; nv30's own cache, Mesa 0039's `NV30_SHADER_CACHE=on`, is not recorded as on) on OpenArena gl2min and BananaBread, for the level load time."
 conclusion = "No gain on OpenArena: the load ends at 13.4-14.7 s warm against 14.2-15.0 s cold. BananaBread loads about 1.3 s faster warm (7.2 against 8.3-8.8 s), from one warm run. Steady fps and stalls are unchanged. No decision recorded."
 observations = """
 One boot, fullscreen 1920x1080, no interference. Load end (the HUD's mark):

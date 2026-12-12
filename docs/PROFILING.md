@@ -7,8 +7,8 @@ profiled runs give profiles, not fps numbers.
 - The page says how to run each switch, which files it writes and which report.py columns it adds.
 - The start-up profiles: on the USB root the disk is the biggest item in every game load, and the SSD
   root cut the loads by 39-61%.
-- Mesa's shader cache saves CPU but no load time. nv30's own cache is built and off by default; on the PS3 it
-  gave no gain on OpenArena and loaded BananaBread 1.3 s faster in one warm run.
+- Mesa's shader cache saves CPU but no load time that a single run can show. nv30's own cache is built,
+  off by default and has no PS3 measurement of its own yet.
 - AltiVec PNG filters in our libpng cut 2.8 s off SuperTuxKart's 30 s load.
 
 Last updated: 2026-12-12.
@@ -597,7 +597,9 @@ main thread. The game's own load (`load=`) was 10.3 s cold against 10.6 s warm f
   three.
 
 Verdict: Mesa's cache stays on (it is the default) for the CPU it saves; it gives no measurable load
-time on the USB root.
+time on the USB root. A repeat on the SSD root (2026-11-14, `SHADERCACHE` cold, prime and warm, Mesa's
+cache only) gave the same on OpenArena; BananaBread loaded 1.3 s faster from its one warm run
+([test log](log/tests/2026-11.md)). Whether that holds is queued in [TESTS.md](TESTS.md) ("Next").
 
 ### nv30's shader cache
 
@@ -630,10 +632,10 @@ save.
 **Its upper bound, measured.** The cache can save at most the `shader.backend` seconds. Batch 17, load
 plus warm-up, all threads: OpenArena 0.28, [BananaBread](../gamedb/games/bananabread/) 0.39, [Luanti](../gamedb/games/luanti/) 0.11, STK 0.11, [ClassiCube](../gamedb/games/classicube/) 0.02 s
 (main-thread load share 0.24, 0.20, 0.08, 0.04, 0.02). That is before the cost of a hit and below the
-run noise, so the A/B was skipped in batch ssd1. A first run on the PS3 (cold, prime, warm) showed no
-gain on OpenArena and BananaBread loading 1.3 s faster from one warm run
-([test log](log/tests/2026-11.md)). Whether the 1.3 s holds is a cheap repeat, queued in
-[TESTS.md](TESTS.md) ("Next"), with BananaBread cold and warm x3:
+run noise, so the A/B was skipped in batch ssd1, and nothing in the 2026-11-14 cache batch shows
+`NV30_SHADER_CACHE=on` (its game logs have no `nv30-shcache:` statistics). So nv30's cache has no PS3
+measurement of its own. It is cheap, so it is queued with that batch's BananaBread repeat
+([TESTS.md](TESTS.md), "Next"):
 
     T=SHADERCACHE=warm+NV30_SHADER_CACHE_STATS=1
     PERF_LOAD=1 ENVS="$T+NV30_SHADER_CACHE=on" /var/tmp/bench/harness/run.sh bench openarena gl2min 1   # prime
