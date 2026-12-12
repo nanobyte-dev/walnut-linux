@@ -556,11 +556,10 @@ showing `nothing learnt yet`, then `game-learn`, then `game-fetch ... read`) has
 
 ## Interference
 
-The user asked for runs disturbed by anyone to be invalidated automatically. Their child was in the
-room on 2026-10-18, and on 2026-10-17 the user once hit Ctrl+Alt+F2 by accident in the middle of a
-run. The user's rules since: trying to play the game instead of letting the demo play is
-interference (no guessing at intent: any real input counts); so is running commands on the PS3
-during a run (disk activity, swapped pages brought back). The mouse gets some tolerance: a phantom
+A run that anyone disturbed is invalidated automatically, because people at the console do touch it:
+a key pressed by accident, a text console switched mid-run. Trying to play the game instead of letting
+the demo play is interference (no guessing at intent: any real input counts); so is running commands on
+the PS3 during a run (disk activity, swapped pages brought back). The mouse gets some tolerance: a phantom
 movement or a bump is fine, deliberate motion and any button or wheel are not.
 
 ### The detector

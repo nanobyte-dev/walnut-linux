@@ -19,9 +19,9 @@ rating: no crash-free hours, no checklist answers, no frame-rate numbers. It is 
   screenshots, the installation), Test runs, Technical and Guides ([The website](#the-website));
 - **the desktop app** on Walnut (`walnut-games`): the same cards, with Install, Remove and Play.
 
-Status (2026-10-26): the catalog, the scoring, the site, the session recorder and the app (P4) exist,
-14 games are listed. Ratings are made under rules 2.0 from now on; the older ones keep rules 1.0
-([Rules versions](#rules-versions)). The steps are in [PLAN.md](PLAN.md) ("Walnut Games").
+The catalog, the scoring, the site, the session recorder and the app all exist. New ratings are made
+under the current rules, 2.3; an older rating keeps the rules it was made under
+([Rules versions](#rules-versions)). The work left is in [PLAN.md](PLAN.md) ("Walnut Games").
 
 **What a rating says.** How well a game plays on the PS3 under Walnut, not how good the game is.
 Game design never scores: unforgiving gameplay, short levels, the game's own frame cap or simulation

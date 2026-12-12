@@ -112,11 +112,11 @@ game's backlog, `gamedb/games/<id>/todo.toml`, where its details are.
 | 78 | [ps3disk multi-region (packages/patched/kernel/linux/patches/ps3/0010): two bugs](platform.md#ps3disk-multi-region-packagespatchedkernellinuxpatchesps30010-two-bugs) | a failed probe and a remove that are safe | S | host, user | - | - |
 | 79 | [ps3fb's exception dump prints the wrong FIFO entries](graphics.md#ps3fbs-exception-dump-prints-the-wrong-fifo-entries) | wedges diagnosable from one dump | S (built) | a reboot | - | - |
 | 80 | [Skia on big-endian](platform.md#skia-on-big-endian) | WebKitGTK 2.54+ and its security fixes, Ladybird | L? | host | 4.16 | - |
-| 72 | [Host tests run automatically](platform.md#host-tests-run-automatically) | tests that run without someone remembering | S-M | host | 5.9 | - |
+| 81 | [Host tests run automatically](platform.md#host-tests-run-automatically) | tests that run without someone remembering | S-M | host | 5.9 | - |
 
-## Added 2026-11-15, not yet ranked
+## Not yet ranked
 
-Seven items found missing from the backlog. They are not in the ranked list; rank them with the user.
+These items are in the area files but not in the ranked list yet; the maintainer ranks them.
 
 | Item | Payoff | Effort | Needs |
 |---|---|---|---|

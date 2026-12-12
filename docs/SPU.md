@@ -170,7 +170,7 @@ Host tests, no PS3 needed:
 
 Deploy: `make deploy PKGS="libspeq0"` (upgrades `ps3-spu` and the programs too). Kernels only with `KERNELS=1` or named.
 
-On the PS3, as `tibi` over SSH, with the user not at the console:
+On the PS3, as the desktop user over SSH, with nobody at the console:
 
 - `ps3-bench.sh run LABEL -- cmd`, `ps3-bench.sh x LABEL -- client`, and `ps3-bench.sh desktop` at the end; results in `/var/tmp/ps3-bench/`.
 - `speq-dxt --check --path spu`, `speq-dxt --bench`, `speq-bench [--quick] [--fault]`, `speq-skin --check`, `SPEQ_DEBUG=1 gl-dxt`, `spurun <prog.spu> [symbol]`.

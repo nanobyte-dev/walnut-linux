@@ -484,7 +484,7 @@ zones, OtherOS++ support), and the QCFW/BadWDSD news for 25xx-40xx.
 
 ### Host tests run automatically
 
-Rank 72. `make test` and `make test-slow` run every host suite with a summary table
+Rank 81. `make test` and `make test-slow` run every host suite with a summary table
 (`tools/run-tests.sh`, since c00446a), but only when someone remembers to: a CI job or a hook.
 
 - **Effort:** S-M. **Needs:** host. **Status:** not started. **Source:** PLAN 5.9.
