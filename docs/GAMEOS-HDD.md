@@ -7,9 +7,9 @@ internal install or the write guard.
 - GameOS's two partitions, `dev_hdd0` and `dev_hdd1`, are mounted read-only with `ps3-gameos-mount`.
 - The system runs from a 16 GiB image file on `dev_hdd0`: device-mapper turns the file's blocks into a
   root and a swap disk, and the initramfs rechecks the block list at every boot.
-- `stamp.py install` uploads the image and boot files from a PC over webMAN's FTP; the first boot finishes.
+- `walnut-install internal` (which uses `stamp.py install`) uploads the image and boot files from a PC over
+  webMAN's FTP; the PS3's boot files live on `dev_hdd1`, and the first boot finishes the install.
 - A kernel guard (kernel patch local/0045), in every Walnut kernel, refuses writes outside the image's blocks.
-- `walnut-install` on a PC uploads the image and boot files; the PS3's boot files live on `dev_hdd1`.
 
 Last updated: 2026-12-12.
 
@@ -105,10 +105,13 @@ project.
 - `dev_hdd1`: the first try, on 6.12.111+ps3.433, failed: `mount -o iocharset=utf8` found no
   `nls_utf8` ("missing codepage or helper program"). Fixed from 6.12.111+ps3.457: the kernel has
   `CONFIG_NLS_UTF8=y`, `NLS_CODEPAGE_437=y` and `NLS_ISO8859_1=y` (vfat's defaults) built in, and
-  the helper retries without `iocharset`. Not checked yet on a kernel with the fix (`.457` or
-  later, so `.472` qualifies): `sudo ps3-gameos-mount` mounts both, `ls /mnt/gameos/hdd0` and
-  `/mnt/gameos/hdd1` list files, `dmesg | tail` shows no UFS/FAT errors, `sudo ps3-gameos-mount -u`
-  unmounts both. It has to run from the USB root, with no `ps3ssd` device made.
+  the helper retries without `iocharset`. On a kernel with the fix the initramfs mounts `ps3dc`
+  read-only at every boot, and `ps3-update-kboot` writes the boot files there (the
+  [test log](log/tests/2026-10.md)), so the mount works. No log row records `ps3-gameos-mount`
+  itself mounting both partitions on such a kernel: `sudo ps3-gameos-mount` mounts both,
+  `ls /mnt/gameos/hdd0` and `/mnt/gameos/hdd1` list files, `dmesg | tail` shows no UFS/FAT
+  errors, and `sudo ps3-gameos-mount -u` unmounts both. It has to run from the USB root, with no
+  `ps3ssd` device made.
 
 ## The disk image inside dev_hdd0
 
@@ -636,10 +639,12 @@ broken SSD root: a USB entry. Nothing on the USB root changed except `/boot` (on
 The image file itself is untouched by all of this (Linux writes only inside its blocks); deleting
 it in GameOS is the rollback of everything.
 
-Kernel updates must go to both roots: the USB root's `/boot` has the kernel Petitboot loads, the
-SSD root has its modules. Install the new kernel on the USB root, build its initramfs
-(`make initrd-ssd INITRD_RELEASE=<release> ...`), run `boot` again, and install the same kernel
-package on the SSD root.
+This is Phase B's own setup, with the boot files on the USB root. When the system boots from
+`dev_hdd1`, a kernel update writes the new kernel and its initramfs there by itself
+([The internal install](#the-internal-install)). With the boot files on the USB root, the USB
+root's `/boot` has the kernel Petitboot loads and the SSD root has its modules: install the new
+kernel on the USB root, build its initramfs (`make initrd-ssd INITRD_RELEASE=<release> ...`), run
+`boot` again, and install the same kernel package on the SSD root.
 
 ### The benchmark: USB root against SSD root
 
@@ -853,12 +858,12 @@ read-only mounts are simply dropped. kexec-tools 2.0.2 builds the new device tre
 `bootargs`. The SSD root's boot confirmed the initrd path on the PS3.
 
 **Where /boot goes.** Given all that, the kernel, the initramfs and kboot.conf stay on the USB
-disk (it is what boots today), and the initramfs builds the dm disk itself. The alternatives:
+disk (as Phase B set it up), and the initramfs builds the dm disk itself. The alternatives:
 
 | option | works with this Petitboot | risks |
 |---|---|---|
 | (a) USB disk, as today | **[fact]** yes, it's what boots now | the USB disk stays plugged in; journal replay after a crash writes to it (our disk, harmless) |
-| (b) dev_hdd1 (vfat) | **[fact]** yes: Petitboot mounts it read-only and scans its `/kboot.conf`; this console boots from it | kernel updates write GameOS's FAT from Linux; GameOS treats it as a cache and may clear it **[unverified]**; 2.6.30 vfat on GameOS's FAT not checked |
+| (b) dev_hdd1 (vfat) | **[fact]** yes: Petitboot mounts it read-only and scans its `/kboot.conf`; this console boots from it | kernel updates write GameOS's FAT from Linux; GameOS treats it as a cache and may clear it **[unverified]**; 2.6.30 vfat mounted and scanned GameOS's FAT without trouble |
 | (c) a file on dev_hdd0 (UFS2) | **[inference]** no automatic boot: the mount without `ufstype=ufs2` fails | only by hand from the shell every boot (`mount -o ro,ufstype=ufs2`, then `kexec`); forgetting `ro` mounts dev_hdd0 read-write; changing Petitboot to do it means rewriting the OS area (flash), out |
 | (d1) a small /boot partition on the USB disk (ext2 or vfat, no journal) | **[inference]** yes, needs `/kboot.conf` at its root and paths relative to that partition | none new; removes the journal-replay write |
 | (d2) `http://` paths in kboot.conf | **[fact]** wget is there | boot depends on a server and the network; no |
@@ -868,9 +873,12 @@ disk (it is what boots today), and the initramfs builds the dm disk itself. The 
 small improvement for later ([backlog/platform.md](backlog/platform.md)).
 
 The read-only checks at Petitboot's shell (`grep ps3d /proc/partitions`, `grep petitboot /proc/mounts`,
-`ls /var/petitboot/mnt/ps3dc`, `dmesg | grep -i -e ufs -e fat`, `ps3-bl-option -o` and `-p` for the
-timeout and the stored default) were done on this console; the [test log](log/tests/2026-10.md) has
-what they showed.
+`ls /var/petitboot/mnt/ps3dc`, `ps3-bl-option -o` for the timeout and `-p` for the stored default)
+have been read on this console. The [test log](log/tests/2026-10.md) records that ps3da, ps3db and
+ps3dc are present, that Petitboot mounts dev_hdd1 itself, read-only vfat at
+`/tmp/petitboot/mnt/ps3dc` (it holds only GameOS's `crash_report/`), that dev_hdd0 is not mounted,
+and that `-p` gives the last picked label's hash while `-o` gives nothing. It has no
+`dmesg | grep -i -e ufs -e fat` result.
 
 ## /boot on dev_hdd1 kept alive by webMAN
 
@@ -910,8 +918,8 @@ says when it is cleared.
 Open: whether GameOS ever clears dev_hdd1's root in practice (a file left there through a few
 GameOS sessions and games tells), whether the maintainer's webMAN version runs autoexec.bat,
 whether `copy` takes a directory, and how long the mirror takes. Petitboot sees ps3dc (the test log
-has its shell's `/proc/partitions`), and the guard keeps ps3dc writable for the boot files'
-updates.
+has its shell's `/proc/partitions`), and the initramfs sets ps3dc read-only at every boot;
+the updater makes it writable only for the copy of the boot files and sets it read-only again.
 
 ## The internal install
 
@@ -943,14 +951,20 @@ Tested: `tools/ssdimg/vm-e2e.sh` runs the whole first boot, a second boot and tw
 guest (big-endian UFS2, a FAT dev_hdd1, the guard simulation). On the PS3 ([test log](log/tests/2026-10.md)): this
 console boots `walnut` from dev_hdd1 with no USB disk, and kernel upgrades through apt put the new kernel
 in `walnut` and the previous one in `walnut-prev` on dev_hdd1 by themselves (the generic initramfs's
-log tells `ps3-update-kboot` where the system booted from). The first-boot install itself, from a
-freshly uploaded image, has been run in the VM only.
+log tells `ps3-update-kboot` where the system booted from). The first-boot install from a
+freshly uploaded image ran on this console twice on 2026-10-23 with `walnut-install internal`
+([release/TESTING-0.1.md](release/TESTING-0.1.md)): the image was checked and formatted, the system
+unpacked, the setup wizard came up, and a kernel upgrade through apt rewrote the boot entries. Still not
+run on the PS3: dev_hdd1's files across several GameOS sessions, the autoexec restore and the repair path
+([TESTS.md](TESTS.md)).
 
 **Checking a fresh install on the PS3 (with the maintainer at the console; the SSD/USB root stays
 the fallback).** Step 1 is done on this console, and step 2's
-Petitboot checks are read in the test log. Steps 3 to 7 are not recorded as run on the PS3 in this
-form: the fresh install from an upload, that `dev_hdd1`'s files survive several GameOS sessions,
-and that the autoexec restore works are still to confirm (the repair path is a queue item in
+Petitboot checks are read in the test log. Steps 3, 4 and 7 are effectively done: the two internal
+installs of 2026-10-23 used `walnut.img` rather than a second 4G image, booted it from Petitboot, and
+the kernel upgrade (+ps3.747) wrote `walnut` and `walnut-prev` ([release/TESTING-0.1.md](release/TESTING-0.1.md)).
+Only step 6 is not recorded: that `dev_hdd1`'s files survive several GameOS sessions and that the
+autoexec restore works are still to confirm (the repair path is a queue item in
 [TESTS.md](TESTS.md)).
 
 1. Boot a guard kernel (6.12.111+ps3.648 or later) from the USB root; run "On the PS3" steps 1-5
@@ -1238,8 +1252,8 @@ matters for what runs today:
 
 ## The installer
 
-`walnut-install` (`system/installer/walnut-install`) runs on a PC, Linux or Windows, and talks to
-the console only through webMAN MOD's FTP server. `internal` uploads the stamped image to
+`walnut-install` (`system/installer/walnut-install`) runs on a PC, Linux or Windows, and reaches
+the console only through webMAN MOD's FTP server, except `usb`, which needs a Linux PC and never talks to the console. `internal` uploads the stamped image to
 `dev_hdd0` and the boot files to `dev_hdd1`, and the console's first boot from Petitboot installs
 the system from them. `usb` partitions a USB disk and unpacks the system on it. `check` reads what
 the console has, `backup` and `repair` save and restore dev_hdd1's boot files, and `uninstall`
@@ -1265,7 +1279,7 @@ GameOS PKG installer; a small journal-less /boot partition on the USB disk (opti
 |---|---|
 | `dev_hdd0` read-only mount | works |
 | `dev_hdd1` read-only mount | works; the boot files are written there by the updater |
-| Petitboot's view of ps3db/ps3dc | read on the console; the stored default (`ps3-bl-option -o`) read as empty |
+| Petitboot's view of ps3db/ps3dc | read on the console: ps3da/db/dc present, dev_hdd1 mounted read-only by Petitboot; the stored default (`-p`) is the last picked label's hash, the timeout (`-o`) is empty |
 | Phase A: upload, map, verify, create, the SSD arms | done; batch ssd1 (9e6bc57) |
 | Phase B: initramfs, install, boot entry, SSD boot | done, the SSD root runs |
 | USB root against SSD root, alternating boots | scheduled, needs the maintainer |
@@ -1279,7 +1293,7 @@ mode or at 60% or more.
 ## Sources
 
 - The Linux side: `packages/patched/kernel/linux/patches/ps3/0010` (multi-region ps3disk), `packages/patched/kernel/linux/config/ps3.config`
-  (`CONFIG_UFS_FS=m`, no `UFS_FS_WRITE`, the NLS options; `PS3_LV1CALL=m` is in `ps3-debug.config` only),
+  (`CONFIG_UFS_FS=y`, no `UFS_FS_WRITE`, the NLS options; `PS3_LV1CALL=m` is in `ps3-debug.config` only),
   build/src/linux/linux-6.12.111 (fs/ufs: `ufs_fill_super`, `ufs_bmap`), the patch
   `packages/patched/kernel/linux/patches/local/0045-ps3disk-write-guard.patch` and its tests.
 - Petitboot: `firmware/petitboot/dtbImage.ps3.bin` strings and its unpacked initramfs, upstream
