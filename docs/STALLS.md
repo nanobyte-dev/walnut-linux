@@ -634,7 +634,14 @@ starts autovt gettys on tty1-6 only). The run's X server (`xinit ... vt1`) switc
 tty8 back when it exits, so the screen shows again between runs, and after an interfered run it says
 so. `desktop` switches to vt1 and frees tty8. The detector expects both of the X server's switches
 (`-x 1 -H 8`) and counts every other one. The kernel has only the 8x16 font, so the banner is drawn in
-`#` blocks.
+`#` blocks. A run's time limit is its X client's (`timeout --foreground` inside xinit), so a game that
+doesn't end is stopped before its X server goes: the server's switch back to tty8 then comes after the
+game, as the detector expects, and doesn't make the run invalid.
+
+At a batch's end, batch.sh brings the desktop back and leaves it in front, with the batch's end notice
+in a window on it. Only when there is no desktop to show it (the GPU stopped, X didn't come back, or
+the window couldn't open) does batch.sh write the notice to tty8 itself, without the banner, and
+switch to it.
 
 ### The retro-scan of 2026-10-17/18
 

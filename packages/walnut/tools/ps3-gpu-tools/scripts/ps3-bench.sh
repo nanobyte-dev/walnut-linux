@@ -10,8 +10,6 @@
 #                                          is the point), no time limit (BENCH_TIMEOUT=0); the thermal
 #                                          watchdog and the temperature limit stay
 #   ps3-bench.sh desktop                   end of the session: desktop back, game config restored
-#   ps3-bench.sh screen LINE...            the bench console (BENCH_VT) with these lines, switched to
-#                                          (bench/harness/batch.sh's end screen)
 # BENCH_ROOT_HELPER=PATH (walnut-rate's walnut-rate-helper; session mode only): no sudo of its own. The
 # sampler runs as the player and the three things a session reads as root come through `sudo -n PATH`:
 # the kernel log (dmesg-follow), the RSX memory census for the samples (mm-follow, one census for each
@@ -33,7 +31,8 @@
 # zones) and stops the command when one reaches BENCH_TEMP_MAX (degrees C, default 80; SYSCON's own
 # shutdown is around 85-90) or raises its alarm; bench.txt gets temp_max= (the hottest reading per
 # zone) and temp_stop=1 for a stopped run. Without the sensors nothing of this happens.
-# BENCH_TIMEOUT (default 600 s) bounds every command. BENCH_HUD=1: per-second fps from the Gallium
+# BENCH_TIMEOUT (default 600 s) bounds every command (x: whole seconds, the X client's limit; xinit gets
+# 60 s more, below). BENCH_HUD=1: per-second fps from the Gallium
 # HUD into the run directory. BENCH_NOVSWAP=1: VRAM swap off for the run (the first run of anything
 # that might wedge the GPU); desktop turns it back on. BENCH_STALLS=1: ps3-stallrec records the
 # game's main thread and the memory and disk counters every BENCH_STALLS_MS (default 10) ms into
@@ -584,7 +583,7 @@ run_job() {
 	start_intf
 	t0=$EPOCHREALTIME
 	# setsid: not a group leader here, so it execs, and bash's $$ is the new process group
-	setsid bash -c 'echo $$ > "$BENCH_DIR/pgid"; exec timeout "$0" "$@"' "${BENCH_TIMEOUT:-600}" "$@" \
+	setsid bash -c 'echo $$ > "$BENCH_DIR/pgid"; exec timeout "$0" "$@"' "${JOB_TIMEOUT:-${BENCH_TIMEOUT:-600}}" "$@" \
 		< "${JOB_IN:-/dev/null}" 2>&1 | while IFS= read -r l; do printf '%s %s\n' "$EPOCHREALTIME" "$l"; done > "$D/out.log" &
 	local pipe=$!
 	for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$D/pgid" ] && break; sleep 0.1; done
@@ -672,8 +671,12 @@ snap) [ -n "${D:-}" ] || die "snap: set D to a run directory"; snap "${2:?label}
 run|x)
 	mode=$1; label=${2:?label}; shift 2; [ "${1:-}" = -- ] && shift
 	[ $# -gt 0 ] || die "no command"
+	lim=${BENCH_TIMEOUT:-600}
+	[ "$mode" = run ] || [[ $lim =~ ^[0-9]+$ ]] || die "BENCH_TIMEOUT=$lim: whole seconds in x mode"
 	quiet
-	XVT= JOB_IN=	# JOB_IN: the job's stdin (default /dev/null), never the caller's environment's
+	# JOB_IN: the job's stdin (default /dev/null), JOB_TIMEOUT its limit (default BENCH_TIMEOUT): never the
+	# caller's environment's
+	XVT= JOB_IN= JOB_TIMEOUT=
 	if [ "$mode" = x ]; then
 		XVT=1	# the detector expects this X server's switch to vt1 and back
 		# ps3-desktop's Xwrapper.config allows console users only: Xorg.wrap starts the server only
@@ -684,20 +687,28 @@ run|x)
 		JOB_IN=/dev/tty1
 		# xinit runs a client only if its path starts with / (else it starts xterm): /bin/bash,
 		# which also reports the client's own CPU time. The client's stdin is /dev/null as before
-		# (ioquake3 and others act differently on a terminal)
-		set -- xinit /bin/bash -c 'exec < /dev/null; TIMEFORMAT="client: real %R s, user %U s, sys %S s"; time "$@"' \
-			client "$@" -- :0 vt1 -nolisten tcp
+		# (ioquake3 and others act differently on a terminal).
+		# The time limit is the client's, inside xinit (timeout --foreground: TERM to the client alone,
+		# its process group left as xinit made it): client.sh stops its game and exits, and only then
+		# does xinit end the X server, whose switch back to the bench console the detector expects once
+		# the game is gone. A limit on xinit made it end the client and the server at once, and the
+		# server's switch came while the game was still being stopped: the detector counted it (the
+		# SuperTuxKart smoke of 2026-12-12, "VT switch 1->8 at 362 s"). xinit itself gets 60 s more,
+		# for a client that doesn't end.
+		set -- xinit /bin/bash -c 'exec < /dev/null; l=$1; shift
+			TIMEFORMAT="client: real %R s, user %U s, sys %S s"; time timeout --foreground "$l" "$@"' \
+			client "$lim" "$@" -- :0 vt1 -nolisten tcp
+		[ "$lim" = 0 ] || JOB_TIMEOUT=$(( 10#$lim + 60 ))
 	fi
 	run_job "$label" "$@"
 	;;
 session)
 	label=${2:?label}; shift 2; [ "${1:-}" = -- ] && shift
 	[ $# -gt 0 ] || die "no command"
-	BENCH_VT=0 BENCH_INTF=0 XVT= JOB_IN=	# nothing to tell the TV, nothing to detect; stdin /dev/null
+	BENCH_VT=0 BENCH_INTF=0 XVT= JOB_IN= JOB_TIMEOUT=	# nothing to tell the TV, nothing to detect; stdin /dev/null
 	BENCH_TIMEOUT=${BENCH_TIMEOUT:-0}	# timeout 0: no limit, the player ends it
 	run_job "$label" "$@"
 	;;
-screen) shift; bench_screen "$@" ;;
 desktop)
 	vswap_on
 	resume_timers
