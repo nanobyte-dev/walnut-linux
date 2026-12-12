@@ -71,6 +71,7 @@ Exit status 0 when every check passes; scratch files in a temporary directory, r
 import os
 import re
 import shutil
+import signal
 from collections import Counter
 import subprocess
 import sys
@@ -356,6 +357,13 @@ def fake_game(mode):
         out.flush()
         time.sleep(0.6)
         say("aded")
+    if os.environ.get("FAKE_QUIT_FILE"):   # a game that takes 1 s to quit on SIGTERM, and says it did
+        def quit_on_term(sig, frame):
+            time.sleep(1)
+            with open(os.environ["FAKE_QUIT_FILE"], "w") as f:
+                f.write("quit after SIGTERM\n")
+            os._exit(0)
+        signal.signal(signal.SIGTERM, quit_on_term)
     if os.environ.get("FAKE_T0_FILE"):   # when the game itself started (the start-up profile's gate)
         with open(os.environ["FAKE_T0_FILE"], "w") as f:
             f.write("%.6f\n" % time.time())
@@ -367,7 +375,7 @@ def fake_game(mode):
     fp = open(os.path.join(hud, "fps"), "a", buffering=1) if hud else None
     last = sec = time.monotonic()
     frames = passn = wedges = 0
-    alive = False
+    alive = loaded = False
     pass_t = time.monotonic()
     while time.monotonic() - t0 < 30:
         time.sleep(0.02)
@@ -383,6 +391,15 @@ def fake_game(mode):
             passn += 1
             say("pass: %d frames 1.5 seconds %d.0 fps, max %d ms" % (75, 10 * passn, 20 + passn))
             pass_t = now
+        if mode == "reload" and not loaded:    # passes of 4.5 s, each followed by a 1 s reload (no frames), as OpenArena
+            say("loaded")
+            loaded, pass_t = True, now
+        elif mode == "reload" and now - pass_t >= 4.5:
+            passn += 1
+            say("pass: %d frames 4.5 seconds %d.0 fps, max %d ms" % (225, 10 * passn, 20 + passn))
+            time.sleep(1)
+            say("loaded")
+            pass_t = time.monotonic()
         if mode in ("wedge", "crash") and wedges < 1 + (mode == "wedge") and now - t0 >= 1 + 0.5 * wedges:
             wedges += 1
             say("[ALSOFT] (EE) Wait timeout... buffer size too low?")
@@ -567,7 +584,10 @@ SHOT_POINTS="1 3 60"
 variant_re() { SHOT_RE='^env NV30_SHOTTEST'; ENV+=(NV30_SHOTTEST=1); }
 variant_mark() { SHOT_FROM=mark; during() { sleep 4; shot_mark; sleep 30; }; }
 variant_nomark() { SHOT_FROM=mark; during() { sleep 1; }; }
-variant_menu() { SHOT_STATIC=1; }""",
+variant_menu() { SHOT_STATIC=1; }
+variant_long() { WINDOW_STOP=0; DURATION=25; }""",
+    "fakereload": """CMD=("$FAKE" --fake-game reload); LOAD_RE='^loaded'; FPS_RE='^pass: [0-9]+ frames [0-9.]+ seconds ([0-9.]+) fps'
+PASSES=1; WARMUP=60; MEASURE=120; DURATION=11; SHOT_POINTS='1 5'""",
 }
 
 
@@ -648,12 +668,66 @@ def client_shots(tmp):
         check("shots made-up: in the window: base@shot, shot_win=1, the longest frame touched 600 ms, 33 ms before",
               r["variant"] == "base@shot" and r.get("shot_win") == 1 and r.get("shot_frame") == 600.0
               and cs and cs[0]["frames"] == 4 and cs[0]["before_med"] == 33.0, (r["variant"], r.get("shot_win"), r.get("shot_frame"), cs))
+        shots_killed(tmp, env, shots)
+        shots_reload(tmp, env, shots)
         if shutil.which("magick"):
             shots_magick(tmp, report, shots)
         else:
             print("(no ImageMagick here: shots.py convert and sheet not checked)")
     finally:
         shutil.rmtree(shm, ignore_errors=True)
+
+
+def shots_killed(tmp, env, shots):
+    """a run stopped from outside (ps3-bench.sh's time limit) after its shots: the trap's bench.txt has them as
+    taken, and the game got its 10 s to quit on SIGTERM. The signal comes while the loop waits in `IFS= read`,
+    whose empty IFS bash keeps for the trap (2026-12-12: shot=30s:-:, shots=3090, the game KILLed after 0.2 s)"""
+    d = tmp / "ps3-bench-20261020T121000Z-fakeshot-long"
+    quit_file = tmp / "fakeshot-long.quit"
+    e = dict(env, BENCH_DIR=str(d), BENCH_SHOTS="1,3,60", FAKE_QUIT_FILE=str(quit_file))
+    p = subprocess.Popen(["bash", str(HARNESS / "client.sh"), "fakeshot", "long"], env=e,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    for _ in range(150):    # both shots taken (their .info files), then the loop is back in its read
+        if (d / "shots" / ".shot-3.info").exists() or p.poll() is not None:
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    p.send_signal(signal.SIGTERM)
+    try:
+        out, _ = p.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, _ = p.communicate()
+    b = report.kv(d / "bench.txt") if (d / "bench.txt").exists() else {}
+    sh = shots.parse(d)
+    txt = (d / "bench.txt").read_text() if (d / "bench.txt").exists() else ""
+    check("shots killed: client.sh stopped by SIGTERM: exit 1, ended=killed", p.returncode == 1 and b.get("ended") == "killed",
+          (p.returncode, b.get("ended"), out[-400:]))
+    check("shots killed: shots=1 3 60 (the points apart), 1 s and 3 s as taken, 60 s skipped, no shot_err",
+          b.get("shots") == "1 3 60" and sorted(sh["shots"]) == [1, 3] and sh["skipped"] == [60] and not sh["err"]
+          and re.search(r"^shot=3s:shots/shot-3s\.xwd:\d+$", txt, re.M), txt)
+    check("shots killed: the captures kept, nothing removed from the shots directory",
+          (d / "shots" / "shot-1s.xwd").exists() and (d / "shots" / "shot-3s.xwd").exists() and "rm: cannot remove" not in out,
+          sorted(os.listdir(d / "shots")) if (d / "shots").exists() else None)
+    check("shots killed: the game quit on SIGTERM (1 s), not KILLed after 0.2 s", quit_file.exists(), out[-400:])
+
+
+def shots_reload(tmp, env, shots):
+    """PASSES=1 with LOAD_RE (OpenArena): the shot points count the play only, the clock standing from a pass's
+    FPS_RE line to 3 s after the next LOAD_RE line. The fake's passes are 4.5 s of play, then a 1 s reload: 1 s
+    lands in pass 1, 5 s 0.5 s after pass 2's first 3 s (at ~9 s after the load), not at ~5 s in the reload as a
+    plain clock had it"""
+    d = tmp / "ps3-bench-20261020T121500Z-fakereload-base"
+    p = subprocess.run(["bash", str(HARNESS / "client.sh"), "fakereload", "base"], env=dict(env, BENCH_DIR=str(d), BENCH_SHOTS="auto"),
+                       capture_output=True, text=True)
+    sh = shots.parse(d)
+    b = report.kv(d / "bench.txt") if (d / "bench.txt").exists() else {}
+    t1, t5 = sh["shots"].get(1, {}).get("t", 0), sh["shots"].get(5, {}).get("t", 0)
+    le = float(b.get("load_end") or 0)
+    check("shots reload: exit 0, both shots taken", p.returncode == 0 and sorted(sh["shots"]) == [1, 5], (p.returncode, sh["shots"], p.stdout[-300:]))
+    check("shots reload: 1 s in pass 1 (load + 1 s)", abs(t1 - le - 1) < 0.3, (t1, le))
+    check("shots reload: 5 s in pass 2, after its reload and 3 s (~9 s, not ~5 s)", 8.7 <= t5 - le <= 9.5, (t5, le))
+    check("shots reload: shot_held= the reload and the 3 s after it (~4 s)", 3.7 <= float(b.get("shot_held") or 0) <= 4.5, b.get("shot_held"))
 
 
 def shots_magick(tmp, report, shots):
@@ -673,7 +747,15 @@ def shots_magick(tmp, report, shots):
     subprocess.run(["magick", "-size", "1920x1080", "xc:black", str(run / "shots" / "shot-30s.xwd")], check=True)
     for p in (30, 90):
         subprocess.run(["magick", "-size", "1920x1080", "gradient:red-blue", str(ref / "shots" / ("shot-%ds.png" % p))], check=True)
+    # a run whose bench.txt lost its shot lines (the killed SuperTuxKart smoke of 2026-12-12): its capture converted all the same
+    lost = tmp / "pulled" / "ps3-bench-20261212T040737Z-smoke-fakeshot-base"
+    bench(lost, game="fakeshot", variant="base", ended="killed", shots="3090", shot="30s:-:", shot_t="30s:::")
+    (lost / "shots").mkdir()
+    subprocess.run(["magick", "-size", "1920x1080", "xc:gray", str(lost / "shots" / "shot-30s.xwd")], check=True)
     made = shots.post(tmp / "pulled", tmp / "bench-ref")
+    check("shots.py post: a capture its bench.txt doesn't list converted too (no sheet without shot lines)",
+          (lost / "shots" / "shot-30s.png").exists() and not (lost / "shots" / "shot-30s.xwd").exists()
+          and not (lost / "shots-vs-pc.png").exists(), sorted(os.listdir(lost / "shots")))
     sheet = run / "shots-vs-pc.png"
     w = subprocess.run(["magick", "identify", "-format", "%w", str(sheet)], capture_output=True, text=True).stdout
     check("shots.py post: the .xwd converted to PNG and removed", (run / "shots" / "shot-30s.png").exists()

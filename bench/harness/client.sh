@@ -77,7 +77,10 @@
 # than the PC): SHOT_FROM=load (default) the load's end as the window has it (LOAD_MARK, LOAD_RE, else
 # the HUD's first frame), start the client's start, mark the time a recipe's during() calls shot_mark
 # (after its keys; if during() ends without it, the load's end), SHOT_RE=regex the first game output
-# line matching it. Each capture is `xwd -root` at nice 19 and idle I/O class, a background job, into
+# line matching it. With PASSES=1 and LOAD_RE (a game that loads its map again for every pass behind a
+# loading screen: OpenArena) the points count the play only: their clock stands from a pass's FPS_RE
+# line to 3 s after the next LOAD_RE line (bench.txt shot_held=<s> in all). Each capture is `xwd -root`
+# at nice 19 and idle I/O class, a background job, into
 # BENCH_SHOT_DIR (default /var/tmp/ps3-bench/.shots-<run> on the disk while the run directory is in
 # /dev/shm: 8 MB a shot; run.sh moves it to <run>/shots, else <run dir>/shots). bench.txt gets
 # shots=<points>, shot_ref=<from>:<s after t0>, per shot shot=<p>s:shots/<file>:<ms of the capture>
@@ -152,6 +155,7 @@ if [ "$SESSION" = 1 ]; then
 fi
 # Screenshots (the top): the shot points, the reference they count from, the directory on disk
 SHOTS=${BENCH_SHOTS:-}; SHOT_PTS=(); SHOT_AT=(); SHOT_Q=(); SHOT_JOBS=(); SHOT_REF_US=; SHOT_DIR=; SHOT_ERR=
+SHOT_HOLD=; SHOT_HELD=0	# the shot clock stopped since (us after t0) and for how long in all (a pass's reload, below)
 SHOTS=${SHOTS//,/ }	# commas for an ENVS token (SHOTS=70,130)
 case $SHOTS in off|0|none) SHOTS= ;; auto) SHOTS=$SHOT_POINTS ;; esac
 for s in $SHOTS; do [[ $s =~ ^[0-9]+$ ]] || { echo "!! BENCH_SHOTS=$BENCH_SHOTS: whole seconds, auto or off"; exit 2; }; done
@@ -228,7 +232,7 @@ mark_lines() {	# the marked shots' bench.txt lines: shot_mark=<s after t0>s:shot
 		[ -e "$i" ] || continue
 		if read -r p f t ms n0 n1 rc < "$i"; then
 			if [ "$rc" = 0 ] && [ -s "$SHOT_DIR/$f" ]; then echo "shot_mark=${p}s:shots/$f:$ms"
-			else echo "shot_mark=${p}s:-:$ms"; rm -f "$SHOT_DIR/$f"; fi
+			else echo "shot_mark=${p}s:-:$ms"; [ -z "$f" ] || rm -f "$SHOT_DIR/$f"; fi
 		fi
 		rm -f "$i" "${i%.info}.err"
 	done
@@ -242,6 +246,7 @@ shot_lines() {	# the shots' bench.txt lines (also from the trap of a run stopped
 	echo "shots=${SHOT_PTS[*]}"
 	[ -n "$SHOT_REF_US" ] && secs r "$SHOT_REF_US"
 	echo "shot_ref=$SHOT_SRC:$r"
+	[ "$SHOT_HELD" = 0 ] || { secs r "$SHOT_HELD"; echo "shot_held=$r"; }
 	[ "$SHOT_STATIC" = 1 ] && echo "shot_static=1"
 	for p in "${SHOT_PTS[@]}"; do
 		if read -r _ f t ms n0 n1 rc < "$SHOT_DIR/.shot-$p.info" 2>/dev/null; then
@@ -249,7 +254,7 @@ shot_lines() {	# the shots' bench.txt lines (also from the trap of a run stopped
 			else
 				echo "shot=${p}s:-:$ms"
 				echo "shot_err=${p}s: xwd rc $rc: $(head -c 200 "$SHOT_DIR/.shot-$p.err" 2>/dev/null | tr '\n' ' ')"
-				rm -f "$SHOT_DIR/$f"
+				[ -z "$f" ] || rm -f "$SHOT_DIR/$f"
 			fi
 			echo "shot_t=${p}s:$t:$n0:$n1"
 			rm -f "$SHOT_DIR/.shot-$p.info"; [ -s "$SHOT_DIR/.shot-$p.err" ] || rm -f "$SHOT_DIR/.shot-$p.err"
@@ -761,19 +766,28 @@ if [ "$PLOAD" = 1 ]; then
 	[ -n "$GATE_FD" ] && printf 'go\n' >&"$GATE_FD"
 	[ "$PL_ON" = 1 ] && PL_WIN+=(0.00)
 fi
-stop_game() {
+stop_game() {	# TERM to the game's group, KILL after 10 s; returns once the game is gone (10 s more at most after the KILL)
 	kill -0 "$gp" 2>/dev/null || return 0
 	kill -TERM -- -"$gp" 2>/dev/null
 	for i in $(seq 50); do kill -0 "$gp" 2>/dev/null || return 0; sleep 0.2; done
 	kill -KILL -- -"$gp" 2>/dev/null
+	for i in $(seq 50); do kill -0 "$gp" 2>/dev/null || return 0; sleep 0.2; done
 }
-# stopped from outside (ps3-bench.sh's timeout, the thermal watchdog): still say how it ended
-trap 'stop_game; kill "${helpers[@]}" $wm 2>/dev/null
+# stopped from outside (ps3-bench.sh's time limit, the thermal watchdog): still say how it ended. The
+# signal mostly comes while the loop below waits in `IFS= read`, and bash runs the trap with that
+# command's IFS (empty): no word splitting, so $(seq 50) was one word (the game KILLed after 0.2 s) and
+# shot_lines read each .info line into its first field (shot=30s:-:, rm of the shots directory). Hence
+# the default IFS here first
+stopped() {
+	local IFS=$' \t\n'
+	stop_game; kill "${helpers[@]}" $wm 2>/dev/null
 	{ echo "game=$GAME"; echo "recipe=$GAME"; echo "variant=$VARIANT"; echo "comm=$COMM"; echo "ended=killed"
 	  [ "$SESSION" = 1 ] && echo "kind=session"
 	  [ "$SESSION" = 1 ] && [ -n "${BENCH_LAUNCHER:-}" ] && { echo "launcher=$BENCH_LAUNCHER"; echo "launcher_file=${BENCH_LAUNCHER_FILE:-}"; }
 	  echo "hwm=$(cat "$D/.hwm" 2>/dev/null)"; echo "sound=$(cat "$D/.sound" 2>/dev/null)"; shot_lines; } > "$D/bench.txt"
-	exit 1' HUP INT TERM
+	exit 1
+}
+trap stopped HUP INT TERM
 
 # Failure dump: the game's state at the trigger line, into $D/dump/ (a background job: dump_capture PID
 # LINE SECONDS). The game is stopped first so that what is read is one moment, and let go at the end.
@@ -1012,7 +1026,7 @@ prof_due() {	# runs the profiling events due now (US); PROF_NEXT: the next one's
 		if [ $now -ge "$PERF_END" ]; then perf_ctl disable; PERF_END=
 		elif [ -z "$PROF_NEXT" ] || [ "$PERF_END" -lt "$PROF_NEXT" ]; then PROF_NEXT=$PERF_END; fi
 	fi
-	while [ ${#SHOT_AT[@]} -gt 0 ]; do	# the screenshots due
+	while [ ${#SHOT_AT[@]} -gt 0 ] && [ -z "$SHOT_HOLD" ]; do	# the screenshots due (none while their clock stands)
 		if [ $now -ge "${SHOT_AT[0]}" ]; then
 			shot_take "${SHOT_Q[0]}" > /dev/null 2>&1 & SHOT_JOBS+=($!)
 			SHOT_AT=("${SHOT_AT[@]:1}"); SHOT_Q=("${SHOT_Q[@]:1}")
@@ -1105,6 +1119,17 @@ while :; do
 	fi
 	if [ -z "$load_us" ] && { { [ -n "$LOAD_MARK" ] && [[ $l =~ $LOAD_MARK ]]; } ||
 	                          { [ -n "$LOAD_RE" ] && [[ $l =~ $LOAD_RE ]]; }; }; then LOADMARK=1; loaded; fi
+	# The shot clock with PASSES=1 and LOAD_RE (OpenArena): a game that loads its map again for every pass
+	# shows a loading screen from a pass's end (its FPS_RE line) to the next LOAD_RE line, and a shot point
+	# counted through it can land there (2026-12-12: 30 s after the load, 2.6 s into pass 2's reload). The
+	# points count the play only: their clock stands from the FPS_RE line to 3 s after the next LOAD_RE
+	# line (the line ends the load; the 3 s are a margin for the first frames after it, not measured).
+	if [ -n "$SHOT_HOLD" ] && [[ $l =~ $LOAD_RE ]]; then
+		held=$(( US - u0 + 3000000 - SHOT_HOLD )); SHOT_HELD=$(( SHOT_HELD + held )); SHOT_HOLD=
+		for k in "${!SHOT_AT[@]}"; do SHOT_AT[k]=$(( SHOT_AT[k] + held )); done
+	elif [ "$PASSES" = 1 ] && [ -n "$LOAD_RE" ] && [ -n "$FPS_RE" ] && [ ${#SHOT_AT[@]} -gt 0 ] && [[ $l =~ $FPS_RE ]]; then
+		SHOT_HOLD=$(( US - u0 ))
+	fi
 	if [ -n "$PLAY_MARK" ] && [ -z "$play_us" ] && [[ $l =~ $PLAY_MARK ]]; then play_us=$(( US - u0 )); fi
 	# every play mark of a played session (each race or level starting: import-run.py leaves their loads out)
 	if [ "$SESSION" = 1 ] && [ -n "$PLAY_MARK" ] && [[ $l =~ $PLAY_MARK ]]; then pm_us+=" $(( US - u0 ))"; fi

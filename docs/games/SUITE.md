@@ -638,13 +638,20 @@ runs none unless `SHOTS` is given. The points count from a game state, not from 
   it (no keys) falls back to the load's end (`shot_ref=load-nomark`);
 - `SHOT_FROM=start`: the client's start.
 
+A game that loads its map again for each pass (`PASSES=1` with `LOAD_RE`: [OpenArena](../../gamedb/games/openarena/)'s demo)
+shows a loading screen between passes, 10 to 12 s on the PS3. Its points count the play only: their
+clock stands from a pass's end (the `FPS_RE` line) to 3 s after the next `LOAD_RE` line, a margin for
+the first frames after the load (`shot_held=<s>` in bench.txt, all the stops together). A plain clock
+put OpenArena's 30 s shot in pass 2's loading screen on the PS3, where pass 1 lasts 20 to 50 s.
+
 A raw capture is 8.3 MB at 1920x1080. It goes to `/var/tmp/ps3-bench/.shots-<run>` on the disk while
 the run directory is in `/dev/shm` (RAM is scarce), and run.sh moves it into the run's `shots/`
 afterwards. bench.txt gets `shots=`, `shot_ref=<from>:<s after t0>`, per shot
 `shot=<p>s:shots/shot-<p>s.xwd:<ms>` (the capture's wall time) and `shot_t=<p>s:<s after t0>:<n0>:<n1>`
 (the HUD frame-time file's line counts before and after the capture: the frames it touched), and
-`shot_skipped=` for points the run never reached. The capture is client.sh's child with `BENCH_DIR` in
-its environment, so the interference detector counts it as the run's own.
+`shot_skipped=` for points the run never reached. A run stopped from outside (its time limit) writes
+the same lines for the captures it took. The capture is client.sh's child with `BENCH_DIR` in its
+environment, so the interference detector counts it as the run's own.
 
 **What a capture costs** is not measured yet (docs/TESTS.md, Next). `xwd -root` makes the X server copy
 the whole front buffer out of VRAM, and that is Xorg's time, not the nice'd xwd's. Until it is known,
@@ -665,9 +672,9 @@ where the game comes from: `REF_PKGS` (Debian packages, for the games we take fr
 `build/bench-ref/old/` first. The container is `shot-ref-<game>-<pid>`, removed at the end.
 
 **The sheet.** `make bench-pull` leaves out captures it already has as PNGs, converts the new `.xwd`
-files to PNG (the `.xwd` is removed once the PNG reads back at the same size) and runs `shots.py post`:
-each run with screenshots gets `<run>/shots-vs-pc.png`, one row per shot point, PS3 left and PC right
-(800x450 each, 1608 px wide), labelled with the game, variant, shot point, capture time and both
+files to PNG (the `.xwd` is removed once the PNG reads back at the same size; every run's, also one
+whose bench.txt doesn't list them) and runs `shots.py post`: each run with screenshots gets
+`<run>/shots-vs-pc.png`, one row per shot point, PS3 left and PC right (800x450 each, 1608 px wide), labelled with the game, variant, shot point, capture time and both
 sides' builds (Mesa, the game, the kernel), and a `shotsheet:` line in its `result` (the sheet, the
 reference it compares against, `PS3 BLACK at 30s` when a side is black or one colour). Without a
 reference the PC side says so and names the `bench-ref` command. `make bench-shots` remakes the sheets

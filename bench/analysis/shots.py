@@ -15,9 +15,10 @@ shot point, for a human or an agent to look at. Not a pixel diff: the two runs a
                                 build/bench-ref, made by tools/bench-ref.sh). A "shotsheet:" line goes into
                                 RUN/result: the sheet, the reference, and BLACK/FLAT where a side is one
   shots.py post ROOT [--ref ROOT2]
-                                (PC; make bench-pull runs it on build/bench) convert, then the sheet for
-                                every run under ROOT whose sheet is missing or older than its shots (or
-                                its reference's); the shotsheet: line also in RUN/shots-vs-pc.txt
+                                (PC; make bench-pull runs it on build/bench) convert every run under ROOT,
+                                then the sheet for every run with shot lines whose sheet is missing or older
+                                than its shots (or its reference's); the shotsheet: line also in
+                                RUN/shots-vs-pc.txt
   shots.py pending ROOT         the sheets under ROOT without a REVIEW.md next to them, oldest first:
                                 what nobody has looked at yet
 REVIEW.md (next to the sheet, written by the reviewer): the first line "verdict: ok|wrong|unclear
@@ -414,10 +415,10 @@ def post(root, ref=None):
     made = []
     refroot = Path(ref) if ref else REPO / "build" / "bench-ref"
     for d in runs(root):
+        convert(d)     # every capture, also one its bench.txt doesn't list (a run stopped from outside before 2026-12-12)
         sh = parse(d)
         if not sh["shots"]:
             continue
-        convert(d)
         out = d / "shots-vs-pc.png"
         src = list((d / "shots").glob("*")) if (d / "shots").is_dir() else []
         rd = ref_dir(sh, refroot)

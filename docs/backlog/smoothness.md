@@ -293,18 +293,6 @@ Rank 48. Small fixes and checks that make the numbers trustworthy.
 - **ps3rsx's census** lists the first eight distinct buffer sizes above 64 KiB per client, so new
   buffers of other sizes (ETR's growth) don't show. Listing the largest instead is a small change in
   `file_usage` (`packages/walnut/drivers/ps3rsx/src/mem.c`).
-- **A run stopped at its time limit is marked invalid by the harness itself.** In batch.sh's example
-  plan on 2026-12-12 ([the test log](../log/tests/2026-12.md)), SuperTuxKart's smoke started its 180 s profile
-  race, but the game never quit at its end, so it was killed at the 360 s smoke limit (`ended=killed`).
-  The harness then switched to the bench console (tty8), and `ps3-intfwatch`, still watching, counted
-  its own switch as interference: `!! INTERFERENCE: VT switch 1->8 at 362 s. THIS RUN IS INVALID`. The
-  watcher should stop, or ignore the harness's switch, before that switch.
-- **The shots of that killed run weren't converted.** Both xwd captures are in its `shots/` (8 MB
-  each), but bench.txt records `shot_err=30s: xwd rc :` for each, so `shots.py post` skipped them. Its
-  out.log also has `rm: cannot remove '/var/tmp/ps3-bench/.shots-<run>/': Is a directory` twice.
-- **OpenArena's 30 s shot on a loading screen.** In the same batch, the gl2min smoke's load end was
-  detected at 13.9 s, before the map's own load, so the 30 s shot shows "LOADING OA_DM4" (the 90 s
-  shot matches the PC reference). The recipe's load-end sign fires too early on this path.
 
 - **Effort:** S each. **Risk:** none. **Needs:** host; PS3 for the perf A/B.
 - **Status:** never tried.
