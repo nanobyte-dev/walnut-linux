@@ -148,6 +148,7 @@ SUDO = ["/usr/bin/sudo", "-n"]
 GDP = "/usr/games/game-data-packager"
 DPKG_DEB, DPKG_QUERY, APT_CACHE = "/usr/bin/dpkg-deb", "/usr/bin/dpkg-query", "/usr/bin/apt-cache"
 UDISKSCTL = "/usr/bin/udisksctl"
+MOUNTS = "/proc/self/mounts"
 MENU_TOOL = "/usr/lib/ps3/desktop/ps3-game-menu"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 MEMORY_MAX = "192M"       # gdp ~40 MB with one game loaded, plus an unpacker (innoextract, unshield)
@@ -307,11 +308,11 @@ def unescape_mount(s):
     return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
 
 
-def mount_point(dev, mounts="/proc/self/mounts"):
-    """where block device dev is mounted, or None"""
+def mount_point(dev, mounts=None):
+    """where block device dev is mounted (by the mount table MOUNTS, or the file mounts), or None"""
     try:
         real = os.path.realpath(dev)
-        with open(mounts) as f:
+        with open(mounts or MOUNTS) as f:
             for line in f:
                 parts = line.split()
                 if len(parts) >= 2 and os.path.realpath(unescape_mount(parts[0])) == real:

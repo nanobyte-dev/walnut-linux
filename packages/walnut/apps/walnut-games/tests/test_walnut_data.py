@@ -754,7 +754,7 @@ class DataImport(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         t = self.t = Path(self.tmp.name)
         self.old = {k: getattr(wd, k) for k in ("GDP", "DPKG_DEB", "HELPER", "SUDO", "SYSTEMD_RUN", "UDISKSCTL",
-                                                "MANIFEST", "SYS_BLOCK", "AUTOMOUNT_WAIT", "MENU_TOOL")}
+                                                "MANIFEST", "SYS_BLOCK", "AUTOMOUNT_WAIT", "MENU_TOOL", "MOUNTS")}
         self.env = dict(os.environ)
         for name, text in (("gdp", FAKE_GDP), ("dpkg-deb", FAKE_DPKG_DEB), ("helper", FAKE_HELPER),
                            ("systemd-run", FAKE_SYSTEMD_RUN), ("udisksctl", FAKE_UDISKSCTL)):
@@ -764,6 +764,7 @@ class DataImport(unittest.TestCase):
         wd.SYSTEMD_RUN, wd.UDISKSCTL = str(t / "none"), str(t / "udisksctl")
         wd.MANIFEST, wd.SYS_BLOCK, wd.AUTOMOUNT_WAIT = str(t / "no-manifest"), str(t / "sys"), 0
         wd.MENU_TOOL = str(t / "no-menu")
+        wd.MOUNTS = str(t / "no-mounts")      # not the host's table: a snap there may hold /dev/loop7
         os.environ.update(FAKE_LOG=str(t / "log"), XDG_CACHE_HOME=str(t / "cache"), FAKE_UDISKS_LOG=str(t / "udisks"),
                           FAKE_MNT=str(t / "mnt"))
         (t / "src").mkdir()
