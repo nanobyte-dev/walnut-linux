@@ -7,11 +7,11 @@ profiled runs give profiles, not fps numbers.
 - The page says how to run each switch, which files it writes and which report.py columns it adds.
 - The start-up profiles: on the USB root the disk is the biggest item in every game load, and the SSD
   root cut the loads by 39-61%.
-- Mesa's shader cache saves CPU but no load time. nv30's own cache is built, off by default and never
-  run on the PS3.
+- Mesa's shader cache saves CPU but no load time. nv30's own cache is built and off by default; on the PS3 it
+  gave no gain on OpenArena and loaded BananaBread 1.3 s faster in one warm run.
 - AltiVec PNG filters in our libpng cut 2.8 s off SuperTuxKart's 30 s load.
 
-Last updated: 2026-10-26.
+Last updated: 2026-12-12.
 
 The graphics stack's hot paths across the games, read from these profiles, are in
 [HOTPATHS.md](HOTPATHS.md). The `STALLS=1` switch these profiles are modelled on is in
@@ -603,8 +603,7 @@ time on the USB root.
 
 Mesa 0039 (`packages/patched/graphics/mesa/patches/0039-nv30-compiled-programs-in-the-disk-shader-cache-NV30.patch`,
 `src/gallium/drivers/nouveau/nv30/nv30_shader_cache.c`) puts nv30's own half of `shader.backend` into
-the screen's disk cache. **Built, off by default, never run on the PS3.** It is in Mesa from
-.466~dev20261018175510 on, including the release build .476. With `NV30_SHADER_CACHE=on` it uses the
+the screen's disk cache. **Built, off by default.** It is in Walnut's Mesa (patch 0039). With `NV30_SHADER_CACHE=on` it uses the
 same `MESA_SHADER_CACHE_DIR` as the NIR, so `SHADERCACHE=cold|warm|off` covers it:
 
 | Entry | Key | Value |
@@ -626,13 +625,15 @@ hit costs). The design estimate was 0.5-2 KiB a stage (16-byte instructions, a f
 `NV30_SHADER_CACHE_STATS=1` prints a `nv30-shcache:` line at context destruction and at exit with
 hits, misses and the ms of each for TGSI, fragment and vertex programs (report.py `shc_*`). With the
 cache off every creation counts as a miss, so an off run's `shc_miss_ms` is the most the cache could
-save. Compile-tested only: nv30 code can't run on the host.
+save.
 
 **Its upper bound, measured.** The cache can save at most the `shader.backend` seconds. Batch 17, load
 plus warm-up, all threads: OpenArena 0.28, [BananaBread](../gamedb/games/bananabread/) 0.39, [Luanti](../gamedb/games/luanti/) 0.11, STK 0.11, [ClassiCube](../gamedb/games/classicube/) 0.02 s
 (main-thread load share 0.24, 0.20, 0.08, 0.04, 0.02). That is before the cost of a hit and below the
-run noise, so the A/B was skipped in batch ssd1. It is still queued because it is cheap
-([TESTS.md](TESTS.md), "Next"):
+run noise, so the A/B was skipped in batch ssd1. A first run on the PS3 (cold, prime, warm) showed no
+gain on OpenArena and BananaBread loading 1.3 s faster from one warm run
+([test log](log/tests/2026-11.md)). Whether the 1.3 s holds is a cheap repeat, queued in
+[TESTS.md](TESTS.md) ("Next"), with BananaBread cold and warm x3:
 
     T=SHADERCACHE=warm+NV30_SHADER_CACHE_STATS=1
     PERF_LOAD=1 ENVS="$T+NV30_SHADER_CACHE=on" /var/tmp/bench/harness/run.sh bench openarena gl2min 1   # prime
