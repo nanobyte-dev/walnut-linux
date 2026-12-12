@@ -8,7 +8,7 @@ launcher = "QuakeSpasm (GLSL) / (GL 1.x)"
 pc = "needs the data"
 added = 2026-10-24
 source = "TESTS.md played sessions"
-text = "The user's own game data on both sides."
+text = "The player's own game data on both sides."
 
 [[item]]
 kind = "package"

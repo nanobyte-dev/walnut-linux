@@ -12,7 +12,7 @@ text = """\
 Our `mrboom` (`5.5+ds-1+ps3.N`, the package's patch 0001: MSB_FIRST for the SDL2 build; Debian's \
 5.5+ds-1 segfaulted twice within 15 s on the welcome screen, in `program()` at LODSB in aff_lettre), \
 installed from testing (`apt policy mrboom` shows `+ps3`). The session (`play-test.sh start mrboom`, \
-the user drives): the welcome screen's text and the attract demo for a minute, the DS3 joins as \
+the player drives): the welcome screen's text and the attract demo for a minute, the DS3 joins as \
 player 1 (any button), Space adds bots, a full match on 2-3 levels and back to the menu; no segfault \
 in dmesg, the picture against the PC (palette, sprites, no garbage), the music and effects by ear. \
 Then `mrboom -e -z` from a terminal (the 16 recorded demos against upstream's frame numbers; all 16 \
