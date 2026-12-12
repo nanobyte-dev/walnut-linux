@@ -640,9 +640,10 @@ runs none unless `SHOTS` is given. The points count from a game state, not from 
 
 A game that loads its map again for each pass (`PASSES=1` with `LOAD_RE`: [OpenArena](../../gamedb/games/openarena/)'s demo)
 shows a loading screen between passes, 10 to 12 s on the PS3. Its points count the play only: their
-clock stands from a pass's end (the `FPS_RE` line) to 3 s after the next `LOAD_RE` line, a margin for
-the first frames after the load (`shot_held=<s>` in bench.txt, all the stops together). A plain clock
-put OpenArena's 30 s shot in pass 2's loading screen on the PS3, where pass 1 lasts 20 to 50 s.
+clock stands from a pass's end (the `FPS_RE` line) to 5 s after the next `LOAD_RE` line
+(`shot_held=<s>` in bench.txt, all the stops together): the line comes inside the load's last long
+frame, and steady frames began 3.4 s after it on the PS3. A plain clock put OpenArena's 30 s shot in
+pass 2's loading screen, where pass 1 lasts 20 to 50 s.
 
 A raw capture is 8.3 MB at 1920x1080. It goes to `/var/tmp/ps3-bench/.shots-<run>` on the disk while
 the run directory is in `/dev/shm` (RAM is scarce), and run.sh moves it into the run's `shots/`

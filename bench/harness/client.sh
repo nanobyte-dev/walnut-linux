@@ -79,7 +79,7 @@
 # (after its keys; if during() ends without it, the load's end), SHOT_RE=regex the first game output
 # line matching it. With PASSES=1 and LOAD_RE (a game that loads its map again for every pass behind a
 # loading screen: OpenArena) the points count the play only: their clock stands from a pass's FPS_RE
-# line to 3 s after the next LOAD_RE line (bench.txt shot_held=<s> in all). Each capture is `xwd -root`
+# line to 5 s after the next LOAD_RE line (bench.txt shot_held=<s> in all). Each capture is `xwd -root`
 # at nice 19 and idle I/O class, a background job, into
 # BENCH_SHOT_DIR (default /var/tmp/ps3-bench/.shots-<run> on the disk while the run directory is in
 # /dev/shm: 8 MB a shot; run.sh moves it to <run>/shots, else <run dir>/shots). bench.txt gets
@@ -1122,10 +1122,11 @@ while :; do
 	# The shot clock with PASSES=1 and LOAD_RE (OpenArena): a game that loads its map again for every pass
 	# shows a loading screen from a pass's end (its FPS_RE line) to the next LOAD_RE line, and a shot point
 	# counted through it can land there (2026-12-12: 30 s after the load, 2.6 s into pass 2's reload). The
-	# points count the play only: their clock stands from the FPS_RE line to 3 s after the next LOAD_RE
-	# line (the line ends the load; the 3 s are a margin for the first frames after it, not measured).
+	# points count the play only: their clock stands from the FPS_RE line to 5 s after the next LOAD_RE
+	# line. The line comes inside the load's last long frame (4 s), and steady frames began 3.4 s after
+	# it in pass 2 that day (the HUD's frame times, placed by the shots' frame counts).
 	if [ -n "$SHOT_HOLD" ] && [[ $l =~ $LOAD_RE ]]; then
-		held=$(( US - u0 + 3000000 - SHOT_HOLD )); SHOT_HELD=$(( SHOT_HELD + held )); SHOT_HOLD=
+		held=$(( US - u0 + 5000000 - SHOT_HOLD )); SHOT_HELD=$(( SHOT_HELD + held )); SHOT_HOLD=
 		for k in "${!SHOT_AT[@]}"; do SHOT_AT[k]=$(( SHOT_AT[k] + held )); done
 	elif [ "$PASSES" = 1 ] && [ -n "$LOAD_RE" ] && [ -n "$FPS_RE" ] && [ ${#SHOT_AT[@]} -gt 0 ] && [[ $l =~ $FPS_RE ]]; then
 		SHOT_HOLD=$(( US - u0 ))

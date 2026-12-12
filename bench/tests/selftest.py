@@ -391,12 +391,12 @@ def fake_game(mode):
             passn += 1
             say("pass: %d frames 1.5 seconds %d.0 fps, max %d ms" % (75, 10 * passn, 20 + passn))
             pass_t = now
-        if mode == "reload" and not loaded:    # passes of 4.5 s, each followed by a 1 s reload (no frames), as OpenArena
+        if mode == "reload" and not loaded:    # passes of 6.5 s, each followed by a 1 s reload (no frames), as OpenArena
             say("loaded")
             loaded, pass_t = True, now
-        elif mode == "reload" and now - pass_t >= 4.5:
+        elif mode == "reload" and now - pass_t >= 6.5:
             passn += 1
-            say("pass: %d frames 4.5 seconds %d.0 fps, max %d ms" % (225, 10 * passn, 20 + passn))
+            say("pass: %d frames 6.5 seconds %d.0 fps, max %d ms" % (325, 10 * passn, 20 + passn))
             time.sleep(1)
             say("loaded")
             pass_t = time.monotonic()
@@ -587,7 +587,7 @@ variant_nomark() { SHOT_FROM=mark; during() { sleep 1; }; }
 variant_menu() { SHOT_STATIC=1; }
 variant_long() { WINDOW_STOP=0; DURATION=25; }""",
     "fakereload": """CMD=("$FAKE" --fake-game reload); LOAD_RE='^loaded'; FPS_RE='^pass: [0-9]+ frames [0-9.]+ seconds ([0-9.]+) fps'
-PASSES=1; WARMUP=60; MEASURE=120; DURATION=11; SHOT_POINTS='1 5'""",
+PASSES=1; WARMUP=60; MEASURE=120; DURATION=15; SHOT_POINTS='1 7'""",
 }
 
 
@@ -714,20 +714,20 @@ def shots_killed(tmp, env, shots):
 
 def shots_reload(tmp, env, shots):
     """PASSES=1 with LOAD_RE (OpenArena): the shot points count the play only, the clock standing from a pass's
-    FPS_RE line to 3 s after the next LOAD_RE line. The fake's passes are 4.5 s of play, then a 1 s reload: 1 s
-    lands in pass 1, 5 s 0.5 s after pass 2's first 3 s (at ~9 s after the load), not at ~5 s in the reload as a
-    plain clock had it"""
+    FPS_RE line to 5 s after the next LOAD_RE line. The fake's passes are 6.5 s of play, then a 1 s reload: 1 s
+    lands in pass 1, 7 s 0.5 s after pass 2's first 5 s (at ~13 s after the load), not at ~7 s in the reload as
+    a plain clock had it"""
     d = tmp / "ps3-bench-20261020T121500Z-fakereload-base"
     p = subprocess.run(["bash", str(HARNESS / "client.sh"), "fakereload", "base"], env=dict(env, BENCH_DIR=str(d), BENCH_SHOTS="auto"),
                        capture_output=True, text=True)
     sh = shots.parse(d)
     b = report.kv(d / "bench.txt") if (d / "bench.txt").exists() else {}
-    t1, t5 = sh["shots"].get(1, {}).get("t", 0), sh["shots"].get(5, {}).get("t", 0)
+    t1, t7 = sh["shots"].get(1, {}).get("t", 0), sh["shots"].get(7, {}).get("t", 0)
     le = float(b.get("load_end") or 0)
-    check("shots reload: exit 0, both shots taken", p.returncode == 0 and sorted(sh["shots"]) == [1, 5], (p.returncode, sh["shots"], p.stdout[-300:]))
+    check("shots reload: exit 0, both shots taken", p.returncode == 0 and sorted(sh["shots"]) == [1, 7], (p.returncode, sh["shots"], p.stdout[-300:]))
     check("shots reload: 1 s in pass 1 (load + 1 s)", abs(t1 - le - 1) < 0.3, (t1, le))
-    check("shots reload: 5 s in pass 2, after its reload and 3 s (~9 s, not ~5 s)", 8.7 <= t5 - le <= 9.5, (t5, le))
-    check("shots reload: shot_held= the reload and the 3 s after it (~4 s)", 3.7 <= float(b.get("shot_held") or 0) <= 4.5, b.get("shot_held"))
+    check("shots reload: 7 s in pass 2, after its reload and 5 s (~13 s, not ~7 s)", 12.7 <= t7 - le <= 13.6, (t7, le))
+    check("shots reload: shot_held= the reload and the 5 s after it (~6 s)", 5.7 <= float(b.get("shot_held") or 0) <= 6.6, b.get("shot_held"))
 
 
 def shots_magick(tmp, report, shots):
