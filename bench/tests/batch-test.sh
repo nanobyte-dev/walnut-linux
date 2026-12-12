@@ -1,11 +1,13 @@
 #!/bin/bash
 # batch-test.sh: bench/harness/batch.sh against stand-ins, no PS3. run.sh is a stand-in whose fake games pass,
-# fail, hang past their hard limit, raise a thermal alert or log a graph exception; sudo, ps3-bench.sh and
-# pidof are stand-ins first in PATH, so nothing reaches a real console, tty or kernel log. Checks: a failed run
-# is noted and the batch goes on, a run over its limit stops it, the summary and the end screen say how it
-# ended, the desktop comes back (not after a GPU stop), a bad plan runs nothing (a switch outside the list
-# included), a signal ends it at once, the "Test K of N" counter is in a private directory, and the real
-# run.sh reads that counter as digits only.
+# fail, hang past their hard limit, raise a thermal alert or log a graph exception; sudo, ps3-bench.sh, pidof,
+# xmessage and xwininfo are stand-ins first in PATH, so nothing reaches a real console, tty, X display or
+# kernel log. Checks: a failed run is noted and the batch goes on, a run over its limit stops it, the summary
+# and the end notice say how it ended, the desktop comes back (not after a GPU stop) and stays in front with
+# the notice in a window on it; the bench console (never with the BENCHMARK RUNNING banner) only after a GPU
+# stop, without an X server, or when the window can't be shown; BATCH_SCREEN=0 shows nothing; a bad plan runs
+# nothing (a switch outside the list included), a signal ends it at once, the "Test K of N" counter is in a
+# private directory, and the real run.sh reads that counter as digits only.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 . "$repo/tools/lib/t.sh"
@@ -41,18 +43,26 @@ cat > "$T/bin/ps3-bench.sh" <<'X'
 #!/bin/sh
 echo "ps3-bench.sh $*" >> "$CALLS"
 [ "$1" != x ] || echo "progress=$BENCH_PROGRESS" >> "$CALLS"
-if [ "$1" = screen ]; then
-	[ -z "${OLD_BENCH:-}" ] || exit 2
-	shift; printf '%s\n' "$@" > "$SCREEN"
-fi
 exit 0
 X
-printf '#!/bin/sh\necho 4242\n' > "$T/bin/pidof"
+# pidof Xorg: the desktop's X runs, unless NO_XORG
+printf '#!/bin/sh\n[ -z "${NO_XORG:-}" ] || exit 1\necho 4242\n' > "$T/bin/pidof"
+# xmessage: its window "maps" (the file MAPPED, which xwininfo looks for) and stays 3 s; NO_X: it can't open the display
+cat > "$T/bin/xmessage" <<'X'
+#!/bin/sh
+echo "xmessage DISPLAY=$DISPLAY XAUTHORITY=$XAUTHORITY $*" | tr '\n' '|' >> "$CALLS"; echo >> "$CALLS"	# one line
+[ -z "${NO_X:-}" ] || { echo "Error: Can't open display: $DISPLAY" >&2; exit 1; }
+for a; do last=$a; done
+printf '%s\n' "$last" > "$SCREEN"
+touch "$MAPPED"; sleep 3; exit 0
+X
+printf '#!/bin/sh\n[ -e "$MAPPED" ]\n' > "$T/bin/xwininfo"
 chmod +x "$H/run.sh" "$T/bin/"*
 
-export PATH="$T/bin:$PATH" BENCH_RECIPES=$T/recipes BATCH_X_SETTLE=0 BATCH_X_WAIT=1
+export PATH="$T/bin:$PATH" BENCH_RECIPES=$T/recipes BATCH_X_SETTLE=0 BATCH_X_WAIT=1 BATCH_NOTICE_RETRY=0
 export CALLS=$T/calls DMESG=$T/dmesg SCREEN=$T/screen FALLBACK=$T/fallback BATCH_POS_FILE=$T/pos HANGPID=$T/hang.pid
-fresh() { rm -rf "$T/out" "$CALLS" "$SCREEN" "$FALLBACK" "$HANGPID"; : > "$DMESG"; : > "$CALLS"; export BENCH_OUT=$T/out; }
+export MAPPED=$T/mapped
+fresh() { rm -rf "$T/out" "$CALLS" "$SCREEN" "$FALLBACK" "$HANGPID" "$MAPPED"; : > "$DMESG"; : > "$CALLS"; export BENCH_OUT=$T/out; }
 batch() { bash "$H/batch.sh" "$@" > "$T/log" 2>&1; }
 has() { grep -qF -- "$2" "$1"; }
 
@@ -85,15 +95,24 @@ ok "the summary names the run over its limit" has "$S" "run 4 of 5 (smoke hangga
 ok "the summary lists each result" sh -c "grep -q ' 3/5  failed (exit 1) ' '$S' && grep -q ' 4/5  timed out ' '$S' && grep -q ' 5/5  not run ' '$S'"
 ok "the summary has each run's directory" grep -q "$T/out/.*-passgame" "$S"
 ok "the desktop comes back" has "$CALLS" "ps3-bench.sh desktop"
-ok "then the end screen" sh -c "grep -n 'ps3-bench.sh' '$CALLS' | tail -2 | head -1 | grep -q desktop && tail -1 '$CALLS' | grep -q 'ps3-bench.sh screen'"
-ok "the end screen says stopped and how to get the desktop" sh -c "grep -q 'Batch a stopped' '$SCREEN' && grep -q 'Ctrl+Alt+F1' '$SCREEN'"
+ok "then the end notice, in a window on the desktop" sh -c "tail -2 '$CALLS' | head -1 | grep -q 'ps3-bench.sh desktop' && tail -1 '$CALLS' | grep -q '^xmessage '"
+ok "the notice says stopped, and why" sh -c "grep -q 'Batch a stopped at' '$SCREEN' && grep -q 'hit its limit of 2s' '$SCREEN'"
+no "the desktop stays in front: no switch to the bench console" grep -q 'chvt' "$CALLS"
 
-# every run done: finished, exit 0
+# every run done: finished, exit 0; the window on the desktop, the bench console left alone
 fresh
 printf 'smoke passgame\nbench passgame\n' > "$T/b.plan"
 expect 0 "a batch whose runs all pass exits 0" batch "$T/b.plan"
-ok "the end screen says finished" has "$SCREEN" "Batch b finished at"
+ok "the notice says finished" has "$SCREEN" "Batch b finished at"
 ok "with the counts" has "$SCREEN" "2 runs, 2 done, 0 failed"
+ok "and where the results and the summary are" sh -c "grep -q 'Results: $T/out; on the PC, make bench-pull. Summary: $T/out/batch-' '$SCREEN'"
+ok "on the desktop's display, with the desktop user's X cookie" has "$CALLS" "xmessage DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority -center"
+ok "a window that stays until OK" sh -c "grep '^xmessage ' '$CALLS' | grep -q -- '-buttons OK:0' && ! grep '^xmessage ' '$CALLS' | grep -q -- '-timeout'"
+no "nothing written to the bench console" test -e "$FALLBACK"
+no "no switch to it" grep -q 'chvt' "$CALLS"
+no "nothing says BENCHMARK RUNNING" grep -rqi 'BENCHMARK RUNNING' "$CALLS" "$SCREEN" "$T/log"
+no "ps3-bench.sh's run screen isn't used for the end" grep -q 'ps3-bench.sh screen' "$CALLS"
+ok "the log says where the notice went" has "$T/log" ">> the end notice: a window on the desktop"
 BATCH_NAME=named expect 0 "BATCH_NAME names the batch" batch "$T/b.plan"
 ok "named in the summary file" sh -c "ls '$T'/out/batch-*-named.txt >/dev/null"
 
@@ -134,25 +153,39 @@ expect 2 "no arguments: the help" batch
 fresh
 printf 'smoke hotgame\nsmoke passgame\n' > "$T/d.plan"
 expect 1 "a thermal alert stops the batch" batch "$T/d.plan"
-ok "the reason is on the screen" has "$SCREEN" "a thermal alert in run 1"
+ok "the reason is in the notice" has "$SCREEN" "a thermal alert in run 1"
 ok "the next run didn't start" test "$(grep -c '^run.sh' "$CALLS")" = 1
 fresh
 echo "an old graph exception from before the batch" > "$DMESG"
 printf 'smoke passgame\nsmoke wedgegame\nsmoke passgame\n' > "$T/e.plan"
 expect 1 "a new graph exception stops the batch" batch "$T/e.plan"
 ok "an exception from before the batch doesn't count" test "$(grep -c '^run.sh' "$CALLS")" = 2
-ok "the screen says the GPU stopped" has "$SCREEN" "the GPU stopped in run 2"
-ok "and asks for a reboot" has "$SCREEN" "reboot the PS3"
+ok "the bench console says the GPU stopped" has "$FALLBACK" "the GPU stopped in run 2"
+ok "and asks for a reboot" has "$FALLBACK" "reboot the PS3"
+ok "it is written to tty8 and switched to" sh -c "grep -q 'sudo timeout 5 tee /dev/tty8' '$CALLS' && grep -q 'sudo timeout 10 chvt 8' '$CALLS'"
+no "without the BENCHMARK RUNNING banner" grep -qi 'BENCHMARK RUNNING\|########' "$FALLBACK"
 no "no desktop after a GPU stop" has "$CALLS" "ps3-bench.sh desktop"
+no "and no window" grep -q '^xmessage' "$CALLS"
 
-# an older ps3-bench.sh without `screen`: the same console through sudo tee and chvt
+# no X server after the desktop's start: the bench console says so
 fresh
-OLD_BENCH=1 expect 0 "a batch with an old ps3-bench.sh" batch "$T/b.plan"
-ok "the end screen is written to tty8 directly" sh -c "grep -q 'sudo timeout 5 tee /dev/tty8' '$CALLS' && grep -q 'Batch b finished' '$FALLBACK'"
-ok "and switched to" has "$CALLS" "sudo timeout 10 chvt 8"
+NO_XORG=1 expect 0 "a batch whose desktop doesn't come back" batch "$T/b.plan"
+ok "the bench console has the notice" has "$FALLBACK" "Batch b finished at"
+ok "and says the desktop didn't come back" has "$FALLBACK" "The desktop didn't come back"
+no "no window tried without X" grep -q '^xmessage' "$CALLS"
+
+# the window can't be shown (X refuses it): tried three times, then the bench console with the way back
+fresh
+NO_X=1 expect 0 "a batch whose window can't be shown" batch "$T/b.plan"
+ok "the window tried three times" test "$(grep -c '^xmessage' "$CALLS")" = 3
+ok "then the bench console has the notice" has "$FALLBACK" "Batch b finished at"
+ok "and the way back to the desktop" has "$FALLBACK" "Ctrl+Alt+F1"
+ok "switched to" has "$CALLS" "sudo timeout 10 chvt 8"
 fresh
 BATCH_SCREEN=0 expect 0 "BATCH_SCREEN=0" batch "$T/b.plan"
-no "shows no end screen" has "$CALLS" "screen"
+ok "the desktop comes back all the same" has "$CALLS" "ps3-bench.sh desktop"
+no "no window" grep -q '^xmessage' "$CALLS"
+no "nothing on the bench console" sh -c "test -e '$FALLBACK' || grep -q chvt '$CALLS'"
 
 # a signal ends the batch at once: the run in progress is stopped, the rest doesn't run
 fresh
@@ -165,7 +198,7 @@ kill -TERM "$pid"
 rc=0; wait "$pid" || rc=$?
 ok "a signal ends it with exit 1" test "$rc" = 1
 ok "within seconds, not at the run's limit" test $((SECONDS - t0)) -lt 15
-ok "the screen says it was ended by a signal" has "$SCREEN" "stopped at"
+ok "the notice says it was ended by a signal" has "$SCREEN" "stopped at"
 ok "the reason is the signal" has "$SCREEN" "ended by a signal (TERM)"
 ok "the next run didn't start" test "$(grep -c '^run.sh' "$CALLS")" = 1
 no "the hanging run was stopped too" kill -0 "$(cat "$HANGPID")"

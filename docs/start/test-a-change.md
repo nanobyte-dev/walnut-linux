@@ -62,7 +62,8 @@ memory, `SHOTS=auto` takes screenshots).
 ## A batch: many runs, unattended
 
 `batch.sh` runs a plan, a list of runs, one after another, each with a hard time limit. Then it brings the
-desktop back and writes on the TV how it ended, "finished" or "stopped: the reason". A plan has one run per
+desktop back and shows on it, in a window that stays until you press OK, how it ended: "finished" or
+"stopped: the reason", and where the results are. A plan has one run per
 line, such as `STALLS=1 bench neverball base`. `bench/harness/batch-example.plan` is a working one, three
 smoke runs and a small A B B A: copy it to `build/tmp/`, change the lines, and send it to the PS3, outside
 `/var/tmp/bench`, which `make bench-push` replaces.

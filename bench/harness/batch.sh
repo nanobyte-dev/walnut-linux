@@ -31,10 +31,13 @@
 #   - a summary (each run's result, time and directory) is printed and written to
 #     /var/tmp/ps3-bench/batch-<stamp>-<name>.txt, which make bench-pull brings to the PC;
 #   - the desktop comes back (ps3-bench.sh desktop), except after a graph exception: then only a reboot helps;
-#   - the bench console (tty8, as during the runs) says "finished" or "stopped: <reason>" and how to get
-#     back to the desktop (ps3-bench.sh screen).
-# Env: BATCH_NAME (default the plan's file name), BATCH_TIMEOUT (20m), BATCH_SCREEN=0 (no end screen; the
-# desktop stays in front), BENCH_OUT (the results directory, /var/tmp/ps3-bench), BENCH_VT (ps3-bench.sh's).
+#   - the desktop stays in front, with a window (xmessage, until OK) that says "finished" or "stopped:
+#     <reason>", the counts and where the results are. Only when the desktop can't show it does the bench
+#     console (tty8, as during the runs, without their BENCHMARK RUNNING banner) say it instead, and
+#     what to do: after a graph exception, when X isn't up a minute after the desktop's start, or when
+#     the window can't be shown.
+# Env: BATCH_NAME (default the plan's file name), BATCH_TIMEOUT (20m), BATCH_SCREEN=0 (no end notice at all;
+# the desktop stays in front), BENCH_OUT (the results directory, /var/tmp/ps3-bench), BENCH_VT (ps3-bench.sh's).
 # Exit status: 0 finished, every run done; 1 finished with failed runs, or stopped; 2 a bad plan.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -126,10 +129,39 @@ trap 'on_signal TERM' TERM
 trap 'on_signal INT' INT
 trap 'on_signal HUP' HUP
 
-end_screen() {	# end_screen LINE...: the bench console with these lines, in front of the desktop
-	[ "${BATCH_SCREEN:-1}" != 0 ] || return 0
-	ps3-bench.sh screen "$@" >/dev/null 2>&1 && return 0
-	# a ps3-gpu-tools from before `ps3-bench.sh screen`: the same console, without the banner
+# The end notice (the top). On the desktop: a window until OK, xmessage as ps3-desktop's ps3-power has it,
+# on the desktop's display (DISPLAY :0 and ~/.Xauthority, as tools/gamedb/rate starts walnut-rate on the
+# TV); in a session of its own, so it outlives the batch. False when it can't be shown: no xmessage, X
+# refusing the connection (three tries, BATCH_NOTICE_RETRY s apart: X answers a while after it starts), or
+# no window within 10 s (xwininfo, which comes with xmessage in x11-utils)
+notice_desktop() {	# notice_desktop LINE...
+	command -v xmessage >/dev/null || return 1
+	local title="Walnut: batch $NAME" text p i n
+	text=$(printf '%s\n' "$@")
+	for i in 1 2 3; do
+		[ "$i" = 1 ] || sleep "${BATCH_NOTICE_RETRY:-5}"
+		DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority setsid xmessage -center -title "$title" -buttons OK:0 -default OK \
+			"$text" < /dev/null > /dev/null 2>&1 &
+		p=$!
+		for n in $(seq 20); do
+			sleep 0.5
+			if ! kill -0 "$p" 2>/dev/null; then
+				wait "$p" && return 0	# OK pressed already
+				continue 2	# no display: again
+			fi
+			if command -v xwininfo >/dev/null; then
+				DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority xwininfo -name "$title" >/dev/null 2>&1 && return 0
+			elif [ "$n" -ge 6 ]; then
+				return 0	# no xwininfo: still up after 3 s
+			fi
+		done
+		kill "$p" 2>/dev/null; wait "$p" 2>/dev/null	# up without a window
+	done
+	return 1
+}
+# On the bench console (BENCH_VT, tty8): these lines, switched to. Written here, not through ps3-bench.sh,
+# whose run screen says BENCHMARK RUNNING
+notice_console() {	# notice_console LINE...
 	local vt=${BENCH_VT:-8}
 	[ "$vt" != 0 ] || return 0
 	{ printf '\033c\033[?25l\n\n\n'; printf '  %s\n\n' "$@"; } | sudo -n timeout 5 tee "/dev/tty$vt" >/dev/null 2>&1 &&
@@ -159,18 +191,29 @@ finish() {
 	echo; cat "$TMPD/summary"
 	[ -z "$SUMMARY" ] || echo ">> summary: $SUMMARY"
 	rm -rf "$TMPD"
-	local back="The desktop is running: press Ctrl+Alt+F1 to go back to it."
-	if [ "$gpu_stopped" = 1 ]; then
-		back="The GPU stopped, so the desktop wasn't started again: reboot the PS3."
-	elif [ "$started" = 1 ]; then
+	if [ "$gpu_stopped" != 1 ] && [ "$started" = 1 ]; then
 		ps3-bench.sh desktop
-		# the desktop's X takes the screen (vt1) a few seconds after it starts: the end screen comes after that
+		# the desktop's X takes the screen (vt1) a few seconds after it starts: the notice comes after that
 		for _ in $(seq "${BATCH_X_WAIT:-60}"); do pidof Xorg >/dev/null && break; sleep 1; done
 		sleep "${BATCH_X_SETTLE:-10}"
 	fi
 	local sum="Summary: $SUMMARY."
 	[ -n "$SUMMARY" ] || sum="The summary is in the log."
-	end_screen "$head" "Results: $OUT; on the PC, make bench-pull. $sum" "$back"
+	local lines=("$head" "Results: $OUT; on the PC, make bench-pull. $sum")
+	if [ "${BATCH_SCREEN:-1}" = 0 ]; then
+		echo ">> no end notice (BATCH_SCREEN=0)"
+	elif [ "$gpu_stopped" = 1 ]; then
+		notice_console "${lines[@]}" "The GPU stopped, so the desktop wasn't started again: reboot the PS3."
+		echo ">> the end notice: on the bench console (the GPU stopped)"
+	elif ! pidof Xorg >/dev/null; then
+		notice_console "${lines[@]}" "The desktop didn't come back: Ctrl+Alt+F1 shows its console (X's log: ~/.xsession.log)."
+		echo ">> the end notice: on the bench console (no X server)"
+	elif notice_desktop "${lines[@]}"; then
+		echo ">> the end notice: a window on the desktop"
+	else
+		notice_console "${lines[@]}" "The desktop is running: press Ctrl+Alt+F1 to go back to it."
+		echo ">> the end notice: on the bench console (no window on the desktop)"
+	fi
 	[ -z "$stop" ] && [ "$fail_n" = 0 ]
 	exit $?
 }
