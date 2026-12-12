@@ -1,11 +1,19 @@
 # Stalls: what they are, why they happen, how we catch them
 
-A stall is a frame that takes longer than 100 ms. The user ranks them above average fps: a game at
-40 fps that never hitches plays better than one at 60 that freezes for a second now and then. This
-doc covers how the bench counts stalls, the stall recorder that says what the game was waiting for,
-what we learned with it (the big one: a kernel bug that lost the timer interrupt of an idle PPE
-thread, fixed by `local/0009`), the game prefetch we tried against disk stalls, and the
-interference detector that throws out runs someone disturbed. Profiles of where the CPU goes are in
+**In short:** A stall is a frame that takes longer than 100 ms, and stalls rank above average fps: a
+game at 40 fps that never hitches plays better than one at 60 that freezes now and then. This page is
+for anyone who measures or chases them.
+
+- report.py counts stalls from the HUD frame times, and the stall recorder says what the game was
+  waiting for (disk, swap, GPU, CPU).
+- The big finding: a kernel bug lost the timer interrupt of an idle PPE thread, and kernel patch
+  local/0009 fixes it.
+- The game prefetch we tried against disk stalls gave no gain and is off by default.
+- The interference detector throws out runs that someone disturbed.
+
+Last updated: 2026-11-03.
+
+Profiles of where the CPU goes are in
 [PROFILING.md](PROFILING.md); per-game numbers in [games/README.md](games/README.md). Terms such as
 PPE, decrementer, steady fps and 1% low are in the [glossary](GLOSSARY.md).
 

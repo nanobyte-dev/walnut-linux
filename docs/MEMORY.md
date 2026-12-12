@@ -1,5 +1,16 @@
 # Memory: where the games' RAM and VRAM go
 
+**In short:** This page shows where the RAM and VRAM go when each game of the suite runs on the PS3, and
+what each memory change measured. The console has 256 MB of main memory (XDR) and 256 MB of video memory
+(VRAM); Linux gets about 217 MB of the first. It holds the memory budget, per-game numbers from one
+profiled batch, a ranked list of cuts, the malloc presets, and the two Mesa patches that trade CPU work
+for memory (0037, copies of VRAM buffers; 0038, texture compression at upload). One cut is the default
+(the smaller Yamagi Quake II table); the Mesa switches and malloc presets are still off. Read it if you
+change what a game or the driver keeps in memory. The kernel's own share is in
+[KERNEL-MEMORY.md](KERNEL-MEMORY.md).
+
+Last updated: 2026-10-20.
+
 This is where each suite game's memory goes on the PS3, what we found in the games' code and in
 Mesa, and what each memory change measured. The state on 2026-10-19: the [Yamagi Quake II](../gamedb/games/yquake2/) table cut
 is the default, and three memory fixes won their same-boot A/B in batch 17 ([ioquake3](../gamedb/engines/ioquake3/)'s SNORM

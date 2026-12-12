@@ -1,5 +1,16 @@
 # Temperatures and the fan
 
+**In short:** This page describes how Linux on our PS3 reads its temperatures and how it controls the fan,
+all through the System Manager (the hypervisor service that talks to SYSCON, the console's service
+processor). Three kernel patches do it: local/0040 (temperatures as hwmon files), local/0041 (a shutdown
+fix) and local/0042 (fan policy: SYSCON automatic by default, full speed or a fixed floor on request, and
+automatic again on every exit path). It also covers the message formats, the bench's temperature limit (80
+C by default), the research behind the design, what has been confirmed on the console and which checks are
+still to run. Read it before you touch the fan code or the thermal limits. The safety rules for the fan
+are in [RULES.md](RULES.md#the-fan-before-linux-boots).
+
+Last updated: 2026-11-16.
+
 This is how Linux on our PS3 reads its temperatures and how it treats the fan. Both are built into the kernel as patches `local/0040` (hwmon temperatures), `local/0041` (a shutdown fix) and `local/0042` (fan policy). Kernel 6.12.111+ps3.433 booted with all three and the temperatures, SYSCON automatic at boot, and full speed and back all worked. Kernel 6.12.115+ps3.1554 (2026-11-16) took the fan from full speed back to SYSCON automatic across a reboot, a power-off and a kernel panic. A fixed floor and the rest of 0041's power-off paths are not tested yet: the steps are in [PS3 checks still to run](#ps3-checks-still-to-run).
 
 Terms such as SYSCON, System Manager and LPAR are in the [glossary](GLOSSARY.md). Safety rules for the fan are in [RULES.md](RULES.md#the-fan-before-linux-boots); this page does not change them.

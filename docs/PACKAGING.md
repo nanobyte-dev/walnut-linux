@@ -1,5 +1,16 @@
 # Packaging and the apt repository
 
+**In short:** Everything we ship is a `.deb` built from a source package, served from walnut.nanobyte.dev's
+apt repository and installed on the PS3 with apt. The page is for whoever builds, publishes or deploys packages.
+
+- The base is a pinned Debian sid snapshot for ppc64 (big-endian), built with one GCC version everywhere.
+- Source packages come in three kinds (`debsrc`, `native`, `upstream`) and are versioned `+ps3.N`.
+- GitHub Actions publishes the `testing` and `stable` suites; licensed game data goes from the
+  maintainer's PC to the password-protected `licensed` suite.
+- `make deploy` installs from the PC; the page also covers kernels, the boot splash and the game data rules.
+
+Last updated: 2026-12-06.
+
 This is how our software becomes Debian packages, how those packages reach the PS3, and the rules that keep that safe. Everything we ship is a `.deb` built from a source package, served from walnut.nanobyte.dev's apt repository (published by GitHub Actions; licensed data from this PC to a password-protected suite), and installed on the console with apt. The base system, the compilers and the build images are described first, then the package kinds, the repository, deploys, kernels and the boot splash.
 
 For terms see the [glossary](GLOSSARY.md). The release plan of the retired LAN repository that came before walnut.nanobyte.dev is archived in [archive/RELEASE-CANDIDATES-2026-10-19.md](archive/RELEASE-CANDIDATES-2026-10-19.md); a fresh image against the live system is in [IMAGE-DIFF.md](IMAGE-DIFF.md).

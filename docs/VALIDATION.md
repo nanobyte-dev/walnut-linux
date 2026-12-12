@@ -1,5 +1,15 @@
 # Validating the stability patches: the fix ladder
 
+**In short:** This page says how the stability patches are validated: each fix goes in one rung at a
+time, and the same tests run at every rung.
+- A test should pass once every fix it guards is in; anything else is named "too early", "after fix"
+  or "regression".
+- Part 1 is the host ladder on the PC (`make ladder`); parts 2 and 3 are one PS3 session for the Mesa
+  ladder and one for the kernel patches, with their switches and what off shows.
+- It also lists the fixes left out, and why. Read it before you test a stability patch.
+
+Last updated: 2026-11-01.
+
 The user's plan (2026-10-31): "we test without any of the patches. We run the minimal testing suite.
 With each fix, we expect more tests to pass, until all fixes mean all tests have passed. We can use the
 tests as regression tests in the future."

@@ -1,6 +1,14 @@
 # Installing Walnut Linux on the PlayStation 3
 
-**Walnut Linux** is a modern Debian-based Linux distribution (ppc64 big-endian) for the Sony PlayStation 3, featuring native 3D graphics acceleration on the RSX GPU via our `ps3rsx` kernel driver and Mesa Gallium nv30.
+**In short:** Walnut Linux is a Debian-based distribution (ppc64 big-endian) for the Sony PlayStation 3, with
+3D graphics on the RSX GPU through our `ps3rsx` driver and Mesa. This guide is for someone installing it.
+
+- Before you start: a PS3 with custom firmware (CFW) and OtherOS++, the prerequisites, and the risks.
+- The default install puts a 16 GiB disk image on the console's internal disk from a PC; the other puts
+  Walnut on a USB drive.
+- It then covers the first-boot setup, updates, returning to GameOS, recovery, removal and troubleshooting.
+
+Last updated: 2026-12-06.
 
 > [!NOTE]
 > This guide describes the installer and the first-boot setup as they are in the repository now, and they

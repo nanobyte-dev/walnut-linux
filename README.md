@@ -22,6 +22,23 @@ What you get:
   well each game runs.
 - Work on the Cell's SPEs (texture compression, MIDI synthesis) through our libspeq library.
 
+## What's not ready
+
+Walnut is an alpha. Before you set aside an evening for it, know its limits:
+
+- **One console model is tested,** a PS3 Slim CECH-20xx. Other models that can run custom firmware
+  should work but nobody has tried them, and some models can't run Walnut at all
+  ([docs/BEFORE-YOU-START.md](docs/BEFORE-YOU-START.md) has the table).
+- **No Wi-Fi.** Under OtherOS++ the hypervisor keeps the Wi-Fi chip, so the PS3 needs a network cable.
+- **OpenGL 2.1 is the ceiling.** A game that needs OpenGL 3 or Vulkan doesn't run until someone ports
+  its renderer, and some games that do run are slow: [GameDB](https://walnut.nanobyte.dev/gamedb/)'s
+  medals say how each one plays.
+- **256 MB of RAM.** One game at a time and a light desktop. The browser, NetSurf, runs no
+  JavaScript; a browser that does doesn't fit next to the desktop yet. A big upgrade should run from a
+  text console with nothing else open.
+- **No game data that isn't free.** Games whose data you have to buy need your own copy.
+- **Only the current release gets updates.** An older release stays as it is; nothing is backported.
+
 ## Start here
 
 [docs/start/](docs/start/README.md) walks you through Walnut one task at a time:

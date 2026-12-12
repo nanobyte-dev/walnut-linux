@@ -1,8 +1,15 @@
 # Reviewing a GameDB session
 
-This is the maintainer's guide for a played session that arrives as a pull request: what to look at,
-when to accept it, when to ask for another run, how its numbers turn into a score and a medal, and how
-to take a session off the site again. It is written for a person who has not done it before. The
+**In short:** This is the maintainer's guide for a played GameDB session that arrives as a pull request.
+- A session is never merged: you import it with `tools/gamedb/submissions.py` and close the pull request.
+- The page lists what to look at, when to accept or ask for another run, and how to answer the
+  review questionnaire.
+- It also says how the numbers become a score and a medal, what a game's first session publishes, and
+  how to take a session down again.
+
+Last updated: 2026-12-06.
+
+It is written for a person who has not done this before. The
 background is in [GAMEDB.md](GAMEDB.md) (how a game is tested and rated) and
 [games/SUITE.md](games/SUITE.md) ("Played sessions"); [REVIEWING.md](REVIEWING.md) covers every other kind
 of pull request.

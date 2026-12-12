@@ -42,10 +42,9 @@ walnut-rate export last /media/$USER/STICK    # writes the session's folder to a
 ```
 
 From the stick, you upload the folder from a PC's web browser as a pull request; `export` prints the
-steps. The full steps, and what the recording contains, are at
-[walnut.nanobyte.dev/gamedb/help](https://walnut.nanobyte.dev/gamedb/help/) (its source is
-[website/gamedb/content/help.md](website/gamedb/content/help.md)); the session format is in
-[gamedb/README.md](gamedb/README.md). A session's pull request adds one folder under `submissions/` and
+steps. The full steps, and what the recording contains, are in
+[website/gamedb/content/help.md](website/gamedb/content/help.md), the source of the site's help page;
+the session format is in [gamedb/README.md](gamedb/README.md). A session's pull request adds one folder under `submissions/` and
 nothing else.
 
 ## Terms

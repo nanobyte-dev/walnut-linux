@@ -1,5 +1,15 @@
 # Repository layout and developer usage
 
+**In short:** A map of the repository and the commands a developer uses day to day. It is for anyone who
+needs to find where something lives or how to build it.
+
+- The top folders: `packages/` (ours, patched and repackaged sources), `gamedb/`, `servers/`, `tools/`,
+  `docs/`, and what each holds.
+- Usage lists the `make` targets: packages, the image, deploy, publish, and the checks.
+- The last section says what is pinned so that builds can be compared.
+
+Last updated: 2026-12-06.
+
 Modern Debian (ppc64, debian-ports) on a CFW PS3 via OtherOS++/Petitboot, with the goal of running
 nouveau's userspace (libdrm + Mesa nv30) on the RSX. Plan and background: [README.md](README.md).
 

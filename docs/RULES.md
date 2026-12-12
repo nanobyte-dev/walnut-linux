@@ -1,8 +1,17 @@
 # The rules
 
-These are the rules everyone working on Walnut follows: the maintainer, contributors, and any AI agent
-a contributor uses (agents also read [AGENTS.md](../AGENTS.md), which adds a few rules of its own). Each
-rule comes with the reason for it, so you can tell what it protects when a case isn't covered.
+**In short:** These are the rules everyone working on Walnut follows, each with its reason. PS3 safety
+comes first: nothing permanent beyond the install, GameOS as the default boot OS, the fan, the SYSCON, the
+flash backup, unknown registers, recovery and sharing the console. Then come measuring (the PS3 only,
+same-boot A/B, the 3% rule), packaging (versions, licensed data, publishing), design rules, commits and
+the repository. Read the safety section before you touch a console, and look up the rest when a task
+reaches that area.
+
+Last updated: 2026-12-05.
+
+They bind the maintainer, contributors, and any AI agent a contributor uses (agents also read
+[AGENTS.md](../AGENTS.md), which adds a few rules of its own). Each rule comes with the reason for it, so
+you can tell what it protects when a case isn't covered.
 
 The PS3 safety rules come first because a mistake there can cost someone their console. The rest
 keeps the measurements honest, the packages installable, and the history usable.

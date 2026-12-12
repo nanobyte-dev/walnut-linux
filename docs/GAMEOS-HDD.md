@@ -1,5 +1,17 @@
 # GameOS's disk from Linux, and the SSD image
 
+**In short:** Linux on our OtherOS++ console can read GameOS's whole internal disk and run from a file on
+it, with no reformat and nothing of GameOS's lost. This page is for whoever works on the disk image, the
+internal install or the write guard.
+
+- GameOS's two partitions, `dev_hdd0` and `dev_hdd1`, are mounted read-only with `ps3-gameos-mount`.
+- The system runs from a 16 GiB image file on `dev_hdd0`: device-mapper turns the file's blocks into a
+  root and a swap disk, and the initramfs rechecks the block list at every boot.
+- `stamp.py install` uploads the image and boot files from a PC over webMAN's FTP; the first boot finishes.
+- A kernel guard (kernel patch local/0045) refuses writes outside the image's blocks.
+
+Last updated: 2026-11-15.
+
 Linux on our OtherOS++ console sees GameOS's whole internal disk. We read GameOS's partitions
 read-only (`ps3-gameos-mount`), and we run Linux from a 16 GiB file that GameOS keeps on its own
 partition `dev_hdd0`: since 2026-10-19 the PS3 boots its root from that file (Phase B, kernel

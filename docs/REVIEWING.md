@@ -25,8 +25,8 @@ in the same pull request that changes what it protects.
 
 ## What must pass
 
-- **CI is green.** The "walnut: tests" check runs the host tests; the package workflows build what the
-  change touches. A red check is a reason to ask the author to fix it, not to merge anyway. A skipped test
+- **CI is green.** The "walnut: tests" check runs the host tests and the commit checks. Package workflows
+  don't run on a pull request: a package is built after the merge, on `main`. A red check is a reason to ask the author to fix it, not to merge anyway. A skipped test
   with a stated reason (a check that needs ImageMagick or the Mesa clone) is fine.
 - **The rules in [RULES.md](RULES.md) hold.** Commits are by pathspec with a message that says why; no
   generated files under tracked folders; no private names, paths or addresses in public text; package

@@ -1,9 +1,17 @@
 # Before you start: getting your PS3 ready for Walnut
 
-Walnut runs on a PS3 that already has custom firmware, OtherOS++ and webMAN MOD. This page walks you
-through getting the console to that point. It comes before [INSTALL.md](INSTALL.md), which covers the
-install itself. Allow an evening for this page if the console still runs the original firmware, and
-about an hour for the install afterwards.
+**In short:** This page takes a PS3 from its original firmware to the state the Walnut installer needs.
+You check that your model can take custom firmware, back up the flash chip and check the dump, install
+custom firmware (Evilnat 4.92 is the tested one), set up webMAN MOD's FTP server and fan, install
+OtherOS++ and Petitboot, learn how to switch between GameOS and Walnut, and back up GameOS. Each step ends
+with "You're ready when ...". At the end you have a console that [INSTALL.md](INSTALL.md) can
+install onto. Read it before your first install.
+
+Last updated: 2026-12-06.
+
+Walnut runs on a PS3 that already has custom firmware, OtherOS++ and webMAN MOD. This page comes before
+[INSTALL.md](INSTALL.md), which covers the install itself. Allow an evening for this page if the console
+still runs the original firmware, and about an hour for the install afterwards.
 
 Every step ends with "You're ready when ...". Don't go on until that is true. Most of the work here is
 done by other people's guides, which this page links: we host no firmware, update files (PUPs), keys or

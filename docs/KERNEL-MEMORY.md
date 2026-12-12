@@ -1,5 +1,15 @@
 # Kernel RAM cost on the PS3
 
+**In short:** This page explains where the kernel's share of the PS3's 240 MiB goes and what each config
+or boot change saves. The debug kernel reserves about 35 MB at boot; the release kernel (the `ps3-release`
+flavour) carries the measured config cuts and has 8.7 MB more `MemTotal`. It covers the config deltas,
+module memory, the boot-time tunables (`ps3fb`, `ps3rsx_cma=64M`), a ranked list of further changes and
+how to reproduce the numbers. The last section describes local/0043, a patch that frees the console frame
+while X runs (off by default, its PS3 checks not yet run). Read it if you trim the kernel or the boot
+line. The games' side is in [MEMORY.md](MEMORY.md).
+
+Last updated: 2026-11-01.
+
 Where the kernel's share of the PS3's 240 MiB goes, what each config or boot change saves, and the
 console frame that ps3fb can give back while X runs. The release kernel (the `ps3-release`
 flavour, default since kernel .472) carries the measured config cuts: `MemTotal` is +8.7 MB over

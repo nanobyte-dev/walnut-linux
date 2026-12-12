@@ -1,5 +1,15 @@
 # The ps3rsx driver and the Mesa side
 
+**In short:** `ps3rsx` is our DRM driver for the PS3's RSX GPU. It registers as "nouveau", so stock libdrm
+and Mesa's nv30 Gallium driver run on it, with a Mesa patch series for where the RSX differs from a PC.
+This page is for whoever changes the driver or the patches.
+
+- The kernel side: taking the GPU from ps3fb, the GART, buffer objects, the validator that checks every
+  command stream, the software context switch, KMS, recovery after a GPU fault, and VRAM swap.
+- The Mesa side: the patches, and how to build and test them.
+
+Last updated: 2026-11-16.
+
 `ps3rsx` is our DRM driver for the PS3's RSX. It registers as "nouveau", so stock libdrm and Mesa's nv30 Gallium driver run on it, with a Mesa patch series (`packages/patched/graphics/mesa/patches/`) for the places where the RSX differs from a PC NV4x. It is finished and in daily use: Xorg with glamor, GL games, KMS with real vsync, a software context switch between processes, VRAM used as swap, and a GART that costs RAM only while the GPU uses it. All six phases of the original plan passed on 2026-10-14; the later work (cheaper submission, VRAM swap, dynamic GART) is described where it belongs below.
 
 The GPU facts the design rests on are in [RSX.md](RSX.md). What is still unbuilt (tiling, Z-cull, vertex texture fetch, a real GPU reset) is in [backlog/graphics.md](backlog/graphics.md). Terms like lv1, GART, CMA, FIFO and validator are in the [glossary](GLOSSARY.md).

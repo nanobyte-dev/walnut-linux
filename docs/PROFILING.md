@@ -1,13 +1,21 @@
 # CPU and memory profiles of the games
 
-The bench harness can profile a game while it runs: `PERF=1` records where the CPU goes during the
-measured window, `MEM=1` where the game's memory sits, and `PERF_LOAD=1` the start-up (exec,
-loading screens and the 60 s warm-up). All three are off by default, write into the run directory
-and have columns in report.py, in the style of `STALLS=1` ([STALLS.md](STALLS.md)). This doc says how
-to run them and read them, what the start-up profiles of batch 17 found (the disk is the biggest item
-in every load; CPU items are 1-3 s per game), and what the shader caches do on nv30. The graphics
-stack's hot paths across the games, read from these profiles, are in [HOTPATHS.md](HOTPATHS.md). Terms such as PPE, GART, nv30 and
-warm-up are in the [glossary](GLOSSARY.md).
+**In short:** The bench harness can profile a game while it runs: `PERF=1` records where the CPU goes,
+`MEM=1` where the memory sits, and `PERF_LOAD=1` the start-up. All three are off by default, and
+profiled runs give profiles, not fps numbers.
+
+- The page says how to run each switch, which files it writes and which report.py columns it adds.
+- The start-up profiles: on the USB root the disk is the biggest item in every game load, and the SSD
+  root cut the loads by 39-61%.
+- Mesa's shader cache saves CPU but no load time. nv30's own cache is built, off by default and never
+  run on the PS3.
+- AltiVec PNG filters in our libpng cut 2.8 s off SuperTuxKart's 30 s load.
+
+Last updated: 2026-10-26.
+
+The graphics stack's hot paths across the games, read from these profiles, are in
+[HOTPATHS.md](HOTPATHS.md). The `STALLS=1` switch these profiles are modelled on is in
+[STALLS.md](STALLS.md). Terms such as PPE, GART, nv30 and warm-up are in the [glossary](GLOSSARY.md).
 
 **Profiled runs are for profiles, not for fps.** perf adds work to every sample (see
 [Overhead](#overhead)), and a memory snapshot holds the game's mmap lock while the kernel walks its

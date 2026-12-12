@@ -1,6 +1,19 @@
 # Sound on the SPEs
 
-Two audio libraries were looked at for the SPEs. fluidsynth (MIDI synthesis, used by [dsda-doom](../gamedb/games/dsda-doom/) and others) now renders its voice DSP on the SPEs: it takes the game's CPU use from 44.5 to 31.8 s a minute and about halves the audio underruns, though the music still chops. OpenAL Soft's mixer was measured at 3.7 to 4.7% of a game's samples, under the 6% bar we set, so no SPU mixer was built. What stays on the PPE was then made cheaper there: OpenAL's mixer and libvorbis's `ov_read` without the integer/float round trips through memory the PPE pays about 40 cycles for, OpenAL's output as 16-bit so ALSA no longer converts it, and fluidsynth's reverb without a divide per sample plus a switch for its effects (all built, none run on the PS3 yet). This page has the fluidsynth design and results, the OpenAL measurement and the PPE-side changes; the mixer design that was never built is in [research/OPENAL-SPU-MIXER.md](research/OPENAL-SPU-MIXER.md). The runtime under both is in [SPU.md](SPU.md).
+**In short:** This page is about game sound and the SPEs, the Cell chip's small vector cores.
+- fluidsynth (MIDI synthesis, used by dsda-doom and others) renders its voice DSP on the SPEs.
+  That cuts the game's CPU use from 44.5 to 31.8 s a minute and about halves the audio underruns,
+  though the music still chops.
+- OpenAL Soft's mixer takes 3.7 to 4.7% of a game's samples, under the 6% bar we set, so no SPU
+  mixer exists.
+- What stays on the PPE (the main core) is made cheaper there: OpenAL's mixer, libvorbis's `ov_read`,
+  OpenAL's 16-bit output and fluidsynth's reverb. These changes are built and tested on the PC but
+  haven't run on the PS3. Read the page to work on game audio.
+
+Last updated: 2026-10-28.
+
+The mixer design that was never built is in [research/OPENAL-SPU-MIXER.md](research/OPENAL-SPU-MIXER.md).
+The runtime under both is in [SPU.md](SPU.md).
 
 ## OpenAL Soft's cost (M0): no SPU mixer
 

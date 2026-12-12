@@ -1,9 +1,16 @@
 # Setting up a PS3 for development
 
-This guide connects a PC with this repository to a PS3 running Walnut, so that the PC's tools can install
-your own builds on the console (`make deploy`), run the bench harness and its tests, and copy results back.
-You only need it for development. Playing games, installing them from Walnut Games, and recording and
-rating a played session all work without any of it.
+**In short:** This guide connects a PC that has this repository to a PS3 running Walnut, so the PC's tools
+can install your builds (`make deploy`), run the bench harness and copy results back. You only need it for
+development. You do each step by hand, because two of them open the console up: you turn on SSH, add an
+SSH key, record the console's host key, optionally turn password logins off, give your user passwordless
+sudo, and optionally install `walnut-dev`. Each section says what it grants and how to undo it. At the end
+`tools/ps3 doctor` on the PC checks all of it and reports "The PS3 is ready for the tools."
+
+Last updated: 2026-12-06.
+
+Playing games, installing them from Walnut Games, and recording and rating a played session all work
+without any of this.
 
 Every step here is done by hand, on purpose. Two of them open the console up (SSH logins from the network,
 and root without a password), so each section says what the step grants, why the tools need it, and how to

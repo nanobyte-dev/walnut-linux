@@ -1,5 +1,15 @@
 # A/B testing on the PS3
 
+**In short:** This page is the procedure for proving that a driver or Mesa change does not slow the PS3 down
+or make it less smooth. You need it if you send such a change.
+
+- Build two arms: A without your change and B with it (a ps3rsx module, a Mesa build, or just a switch).
+- Run them in one boot, interleaved as A B B A, with the batch script (about two hours for the default cases).
+- Read the verdict of `tools/rsx-ab/abba-report.py`: a metric flagged significant holds the change.
+- Attach the report to your pull request and note the batch in the test log.
+
+Last updated: 2026-12-06.
+
 An A/B test answers one question: does this change make anything slower or less smooth on the PS3? You run
 the build without the change (arm A) and the build with it (arm B) in the same boot, in the order A B B A,
 and read the verdict of `tools/rsx-ab/abba-report.py`. A driver or Mesa change from a contributor needs one

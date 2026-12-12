@@ -1,5 +1,15 @@
 # Mesa nv30 against the RSX: method audit
 
+**In short:** This page lists every FIFO method that Mesa's nv30 driver can send to the RSX (the GPU), and
+checks each against what RPCS3 and libgcm know. Read it if you change what Mesa sends, or the driver's
+validator allowlist, which is generated from section 4.
+
+- A table of what became of each audit risk on the real hardware.
+- The methods Mesa uses that need care, and the DMA and object handles that Mesa's patches replace.
+- The order of Mesa's start-up writes, and the per-class list of every method it can emit.
+
+Last updated: 2026-10-27.
+
 This is a desk audit, written on 2026-10-14 before anything of Mesa had run on the PS3. We read every method that Mesa's nv30 driver can send to a chipset 0x47 (NV47, class 0x4097) and compared it with what RPCS3 and libgcm know about the RSX. The tables are the lasting part: which methods Mesa emits and where, which handles need replacing, the init sequence, and the per-class method list. Most of the audit's risks were then settled on the hardware, and the per-class list became the source of the driver's validator allowlist ([DRIVER.md, "The validator"](DRIVER.md#the-validator)).
 
 The sources were Mesa main `src/gallium/drivers/nouveau/nv30/*` (screen, state, state_validate, draw, vbo, push, vertprog, fragprog, fragtex, verttex, clear, query, transfer, context, headers) and RPCS3 master `gcm_enums.h`, `rsx_methods.cpp` and `NV47/HW/nv4097.cpp`, all fetched on 2026-10-14. Line numbers below are in those copies, not in the Mesa we ship (26.2.4 plus our patch series). For chipset 0x47 the `CURIE_4097_CHIPSET` bit 7 is set, so the oclass is NV40_3D_CLASS (0x4097); the other objects are M2MF 0x0039 (NV03_M2MF), surf2d 0x0062 (NV10_SURFACE_2D), swz 0x309e (NV40_SURFACE_SWZ) and SIFM 0x3089 (NV40_SIFM). The nv30-only branches (chipset below 0x40) are skipped throughout.

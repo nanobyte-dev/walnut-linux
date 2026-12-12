@@ -1,5 +1,17 @@
 # CPU hot paths of the graphics stack
 
+**In short:** This page ranks where the CPU of a frame goes in Mesa's nv30 driver, its buffer and fence
+layer and the ps3rsx kernel driver, from perf profiles of the suite's games. Read it before you
+choose an optimisation in the graphics stack.
+
+- The biggest paths: per-draw state work, submissions to ps3rsx, vertex format conversion, buffers.
+- One clear win is on by default: a lookup table for 8-bit vertex attributes (BananaBread +53%).
+- Most other switches measured neutral and stay off; the AltiVec index scan (`NV30_MINMAX_VMX`) gave
+  SuperTuxKart 5 to 10% more fps.
+- Also covered: time with interrupts masked (OpenTTD), and how to redo the analysis on the PC.
+
+Last updated: 2026-11-01.
+
 Where the CPU of a frame goes in Mesa nv30, its winsys and ps3rsx. Two rankings: 9 games from the
 same-boot profiling batch of 2026-10-18 (`PERF=1 MEM=1`, Mesa ps3.299, kernel 6.12.111+ps3.178,
 ps3rsx 0.249), and 7 games from the SSD-root batch of 2026-10-19 (Mesa ps3.476, kernel .472, ps3rsx

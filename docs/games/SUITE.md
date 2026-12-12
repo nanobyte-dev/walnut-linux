@@ -1,12 +1,17 @@
 # The game suite: how it is run
 
-`bench/` runs the games on the PS3 the same way every time and turns the runs into comparable
-rows. One command does a first launch (`smoke`), a measured A/B (`bench`) or a round over every
-suite game (`suite`); each game is a recipe file in its GameDB bundle
-(`gamedb/games/<id>/benchmark/recipe.sh`). The results go into the benchmark records in
-gamedb ([gamedb/benchmarks/README.md](../../gamedb/benchmarks/README.md)). What the numbers say per game is in [README.md](README.md); the stall
-recorder, the profiles and the memory snapshots have their own docs ([STALLS.md](../STALLS.md),
-[PROFILING.md](../PROFILING.md), [MEMORY.md](../MEMORY.md)).
+**In short:** `bench/` runs the games on the PS3 the same way every time and turns the runs into
+comparable rows. One command does a first launch (`smoke`), a measured A/B comparison (`bench`), a round over every
+suite game (`suite`) or a played, rated session (`session`). Each game is a recipe file in its GameDB
+bundle (`gamedb/games/<id>/benchmark/recipe.sh`). This page is for anyone who runs the games on the
+PS3, adds a game to the suite or collects a played session.
+
+Last updated: 2026-12-06.
+
+Results go into the benchmark records in gamedb
+([gamedb/benchmarks/README.md](../../gamedb/benchmarks/README.md)). What the numbers say per game is in
+[README.md](README.md); the stall recorder, the profiles and the memory snapshots have their own docs
+([STALLS.md](../STALLS.md), [PROFILING.md](../PROFILING.md), [MEMORY.md](../MEMORY.md)).
 
 ## What is in bench
 

@@ -1,5 +1,15 @@
 # Raw FIFO programs: a triangle and a textured quad (E12, E13)
 
+**In short:** This page holds the exact words that draw a colour triangle (test E12) and a textured quad
+(test E13) on the RSX by raw FIFO commands: the commands, the vertex and fragment program images, and the
+texture data, with the derivation of every field. Both ran correctly on the PS3. Read it if you write or
+check RSX programs by hand.
+
+- Fragment program words are stored with their two 16-bit halves swapped; vertex program words are not.
+- Section C ranks what could go wrong, and gives the order to probe it and how to read the result.
+
+Last updated: 2026-10-19.
+
 This file holds the exact FIFO words, vertex and fragment program images and texture data for two first hardware tests of the RSX 3D engine, with the derivation of every field. It was written on 2026-10-14 as desk research, before either test had run. Every method and program word was taken from, or cross-checked against, at least two of the sources in section 0.
 
 Both tests then ran on the PS3 as `ps3-gpu-tools/rsx-tri`, checked on the screen: a smooth-shaded colour triangle (E12) and a 4x4 A8R8G8B8 linear texture on a quad (E13) came out correct, with the right orientation and channel order and no graph exception. [RSX.md, "3D pipeline from raw commands"](RSX.md#3d-pipeline-from-raw-commands-e12-e13-e15) records that result. It also confirms these parts of this file: state and viewport writes, the vertex program upload, the fragment program in VRAM stored halfword-swapped, immediate-mode draws and the vertex-array draws, colour interpolation, and the linear texture format. The notes that did not survive in RSX.md are which of the ranked uncertainties in section C actually bit, and the order the probes ran in: only the final outcome was recorded. Later work gave two more answers. Exporting the colour from R0 (`FP_CONTROL` bit 6, value 0x40) works on the RSX and rounds like an fp32 pipeline, and Mesa now uses it ([DRIVER.md](DRIVER.md#the-mesa-side), patch 0008). And inline vertex data with a single attribute draws nothing, which is why the triangle writes two attributes (colour and position) per vertex.

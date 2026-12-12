@@ -21,7 +21,13 @@ were written. When you change a page, bring the part you touch up to them.
   the new state instead of adding a dated note under it. Anything dated (a test that ran, a
   decision on a given day, what a measurement showed then) goes to the log: the test history in
   `log/tests/`, a game's story in its GameDB bundle's `investigations/`, and the reasons for a
-  change in its commit message.
+  change in its commit message. Research notes and one-time reports are studies of one day, and the
+  index below says when each was done.
+- **A long reference page starts with a summary.** Under the title, at most ten lines say what the
+  page covers and its main facts or steps, so you can tell whether to read on. Under the summary, a
+  `Last updated:` line gives the date of the last change to what the page says. A commit that only
+  rewrites links or wording doesn't move it; checking the page against the code and finding it
+  still right does.
 - **Full sentences**, not notes or shorthand. A reader new to the project should not have to
   guess what a fragment means.
 - **Every ID is explained** where it first appears on a page, or is in the
@@ -79,7 +85,7 @@ were written. When you change a page, bring the part you touch up to them.
 | [BEFORE-YOU-START.md](BEFORE-YOU-START.md) | Getting a PS3 ready for Walnut: model and firmware check, the flash backup and its check, CFW and OtherOS++ (guides linked, nothing hosted), the Petitboot file and its checksum, webMAN's FTP and fan settings, switching between GameOS and Walnut, what to have |
 | [INSTALL.md](INSTALL.md) | Installing Walnut on a PS3 for players: the risks, the short list of what to have first (linking BEFORE-YOU-START.md), the internal disk image or a USB disk, the first-boot wizard, first steps with the pad and Walnut Games, updates, returning to GameOS, recovery and uninstalling |
 | [DEV-SETUP.md](DEV-SETUP.md) | Connecting a PC to a PS3 for development, by hand: SSH, the key, the host key, passwordless sudo (what each grants and how to undo it), the optional walnut-dev package, tools/ps3 doctor |
-| [IMAGE-DIFF.md](IMAGE-DIFF.md) | A fresh image compared with the live PS3 (2026-10-16): what a reimage would lose |
+| [IMAGE-DIFF.md](IMAGE-DIFF.md) | A one-time report (2026-10-16): a fresh image compared with the live PS3, and what a reimage would have lost |
 
 ## Games
 

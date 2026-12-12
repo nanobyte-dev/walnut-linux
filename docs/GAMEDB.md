@@ -1,5 +1,14 @@
 # Walnut Games: the games database and launcher
 
+**In short:** GameDB is the database of the games that run on Walnut; its website and the Walnut Games
+app show it. This page covers how a game is tested, how it is rated, and how the site and the app are built.
+- Every rating comes from a played session of about 10 minutes on a PS3; scripted runs never count.
+- Nine aspects score 0 to 100 (frame rate, smoothness, sound and so on); their weighted mean gives a
+  medal from Platinum down to Scrap, or Untested. A broken core subsystem makes the game Rust.
+- Read it to rate a game, to change the rules, or to add a game or work on the site and the app.
+
+Last updated: 2026-12-06.
+
 A list of the games that run on Walnut, each played and measured on the PS3, compared with the same
 game on a PC, and rated. **Every rating comes from someone playing the game on a PS3; nothing scripted counts.** Benchmark, demo and
 scripted runs (the harness for measuring game and GPU-driver optimizations) and unattended soaks never feed a
