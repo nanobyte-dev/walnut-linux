@@ -173,7 +173,7 @@ calls `variant_<variant>` if it exists. The full list is in
 - The screenshots: `SHOT_POINTS`, `SHOT_FROM`, `SHOT_RE`, `SHOT_STATIC`, `shot_mark` in `during()`, and
   the PC reference's `REF_PKGS`, `REF_IMAGE`, `REF_ENV` ([Screenshots](#screenshots)).
 
-**The steady state** (the user, 2026-10-17). Every run leaves out a warm-up (`WARMUP`, 60 s after the
+**The steady state.** Every run leaves out a warm-up (`WARMUP`, 60 s after the
 load ends) and measures at least `MEASURE` (120) s after it. The load ends at the `LOAD_MARK` line,
 the first `LOAD_RE` line, or else the HUD's first frame. A game that repeats its demo (`PASSES=1`)
 prints one line per pass; a pass counts when it starts at least 0.9 x `WARMUP` after the load, and
@@ -213,7 +213,7 @@ queries return a pixel count.
 ## Smoke runs
 
 Games outside the suite get one launch each to see whether they start and play: no numbers kept, no
-repeats, not part of `run.sh suite` (decided with the user on 2026-10-17). A smoke recipe sources
+repeats, not part of `run.sh suite` (the maintainer's decision). A smoke recipe sources
 `"$BENCH_LIB/smoke.inc"`: `SUITE=0`, a 120 s `DURATION` that `SMOKE_SECS=N` overrides (`run.sh smoke` caps a
 run at 360 s; `BENCH_TIMEOUT=N` raises that), a short HUD window for the report only (10 s after the load,
 then 90 s), and `vblank_mode=0`. setup() writes the game's config (restored after the run) and starts it in
@@ -462,8 +462,8 @@ A tester's session comes as a pull request instead (below), whose folder written
 
 **A submission** is one folder, `submissions/<game>/<id>/` (`<id>`: the session's date and six random letters or
 digits, `2026-10-30-k3f9q2`, kept in the run's `walnut-rate.log` so the same run always gets the same folder),
-added by a pull request to nanobyte-dev/walnut-linux that touches nothing else (the user, 2026-10-30: GitHub
-rather than a receiver of ours, which would have been a security problem and a source of false reports). Plain
+added by a pull request to nanobyte-dev/walnut-linux that touches nothing else (GitHub rather than a receiver of
+ours, which would have been a security problem and a source of false reports). Plain
 files a reviewer can read on GitHub, no tar: the run directory as import-run.py reads it (bench.txt, versions,
 cmd, result, samples, temps, out.log, game.log, dmesg.log, input.tsv, input.err, xruns.*, the snapshots, the X
 log, shots/geometry.tsv, hud/, fresh-home/'s small text files), session.toml (the form), `clean-check.txt`,
@@ -747,24 +747,6 @@ before anything ran:
 The biggest items: supertuxkart-data 752 MB, cube2-data 260 MB, neverball data 108 MB (Neverputt
 26 MB more), xmoto-data 62 MB, freedoom 57 MB. The first smoke set was about 1.5 GB to download and
 2 GB installed (TORCS and [Red Eclipse](../../gamedb/games/redeclipse/)'s data 1.5 GB of it); Nexuiz Classic about 800 MB.
-
-## Stage 0: how the suite started
-
-On 2026-10-16 the runner replaced `gamedb/games/openarena/benchmark/legacy/step0.sh`: `run.sh`, `client.sh`, `report.py`
-(from step0-report.py), recipes and assets; config backups on disk, ALSA underrun counting, a 90 s
-cap at the time. The first two recipes were OpenArena (tc0, tc1, gl2min, gl2) and [ClassiCube](../../gamedb/games/classicube/) (a
-saved map, 60 s, HUD fps; later the ccbench timedemo). Games ran directly, with `GAMEMODE=1` as a
-variant, because game mode changes memory and timing. It was accepted when both recipes gave
-numbers with the picture on screen; matching step 0 was dropped as a criterion because step 0 ran
-with nothing on screen. Two display bugs had to go first, both found because the screen stayed
-black: SDL's fullscreen window needs a window manager (client.sh starts a bare Openbox, fa723f9), and
-ps3rsx muted the video for every X started after another had quit (a1f1b91). Validation on ps3rsx
-0.219, Mesa 26.2.4-1+ps3.186, libspeq0 0.210:
-
-| Recipe | Runs | Load | fps | HUD median / p10 | Peak RSS | Peak VRAM |
-|---|---|---|---|---|---|---|
-| openarena tc1 | 3 | 10.8 s [10.6-11.9] | 42.2 [40.9-46.4] | 47 / 6-28 | 83 MB | 37-40 MB |
-| classicube (60 s, saved map) | 2 | | | 50.5 / 44 | 51 MB | 61 MB |
 
 Older versions and the dated history: [archive/GAME-SUITE.md](../archive/GAME-SUITE.md) ("Design:
 bench/", "Per game"), [archive/GAME-PLAN.md](../archive/GAME-PLAN.md) ("Stage 0", "Every stage
