@@ -2,7 +2,7 @@
 
 Almost everything Walnut ships is a Debian package built from a directory in this repository. If you want
 to change one, this page follows a change from the source to a pull request, with `xmoto`, a small game
-package, as the example; any other package name works the same way. You end with a built package that runs
+package, as the example; any other package works the same way. You end with a built package that runs
 on your console and a pull request for it. Do [dev-setup.md](dev-setup.md) first. Terms like `+ps3.N` are
 in the [glossary](../GLOSSARY.md).
 
@@ -32,7 +32,13 @@ that `make xmoto-work` makes in `build/work/xmoto`: Debian's source as one commi
 of ours. Use plain git in it: edit, `git commit`, `git rebase -i`, fixups. A commit that touches only
 `debian/` becomes a packaging patch and any other a source patch; one that touches both is refused, so
 split it. The commit message becomes the patch's description. Back in the repository's top folder,
-`make xmoto-patches` writes the commits back as patch files, and `git diff` shows what changed.
+`make xmoto-patches` writes the commits back as patch files. `git status` shows a new patch (it is a new
+file, so `git diff` alone misses it) and `git diff` the changed ones.
+
+A new patch also needs an entry in the patch register, `gamedb/patches/<slug>/patch.md`, which says what
+the patch does, whether a switch turns it off and how it was tested. Copy an entry of the same package and
+change it; `gamedb/schemas/patch.toml` lists the keys, and `make test ONLY=patch-register` names any patch
+that has no entry.
 
 The Makefile runs `tools/pkg-work.sh` and `tools/pkg-export.sh` for these two steps, in a container.
 `make xmoto-work` refuses to replace a tree whose commits aren't exported yet, and `FORCE=1` would throw
@@ -44,7 +50,7 @@ stricter rules: open an issue first and agree on the approach ([CONTRIBUTING.md]
 ## The version is not yours to write
 
 You never type a package version. The build counts main's commits up to the last one that touched the
-package, and that count is N:
+package or the shared build tools (`tools/deb-*.sh`, `build-containers/`), and that count is N:
 
 - a package we patch or repackage is `<original version>+ps3.N` (Debian's full version, or upstream's with
   `-1`): never an epoch, a bumped Debian revision or a number of our own;
@@ -60,7 +66,10 @@ changes only when you move to a newer Debian release (`-rebase` does it).
 ## Build it
 
 `make xmoto-deb` builds the package into `build/debs/xmoto`, for the PS3's PowerPC, under qemu in a
-container, so a big package takes a while. Builds stop when the disk has less than 10% free: `make du`
+container, so a big package takes a while. The first build on a PC also makes two Docker images (about
+1.8 GB) and a ppc64 chroot (1.7 GB): allow about 5 GB and some extra time for it. The warnings about an
+unsandboxed download and an unverified source signature are expected: `package.conf` pins the source by
+its SHA-256. Builds stop when the disk has less than 10% free: `make du`
 shows the use and `make clean-ephemeral` frees space. For a game, `make game-debs GAME=<id>` builds every
 package in its folder. A new package also needs its CI workflow: run `python3 github-ci/gen-workflows.py`
 and commit what it writes.
@@ -80,7 +89,12 @@ kernel and Mesa installs stop the desktop first. A Debian package your change ne
 installed from Debian on the PS3 first; apt names it. The header of `tools/deploy.sh` and
 [PACKAGING.md](../PACKAGING.md#deploying-and-the-image) have the rest.
 
-Two traps. `make deploy` reads everything in `build/debs`, so delete builds you don't want installed. And
+`PKGS` takes binary package names, the `.deb` files' names: xmoto builds a package called `xmoto`, but a
+library's source often builds several with other names (`ls build/debs/<pkg>` lists them).
+
+Two traps. `make deploy` reads everything in `build/debs`, so delete the `.deb` files of builds you don't
+want installed. The build container leaves `build/debs/<pkg>` owned by root; to remove such a folder, run
+`docker run --rm -v "$PWD/build:/b" debian:stable-slim rm -rf /b/debs/<pkg>`. And
 a clean `N~local` build won't replace an installed official `N` of the same commit: keep a change
 uncommitted (a `~dev` build installs) or deploy a newer commit.
 
@@ -107,6 +121,7 @@ security hole in an issue or a pull request; see [SECURITY.md](../../SECURITY.md
 tools/pkg-dir.sh xmoto                           # where the package lives
 make xmoto-work                                  # a debsrc package: the git tree in build/work/xmoto
 make xmoto-patches                               # its commits back as patches
+git status -- gamedb/games/xmoto/packages/xmoto    # a new patch is a new file
 git diff -- gamedb/games/xmoto/packages/xmoto
 make xmoto-deb                                   # the build, into build/debs/xmoto
 make deploy PKGS="xmoto" ONLY=1 DRY_RUN=1        # with the lease: what apt would do on the PS3

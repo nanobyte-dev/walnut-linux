@@ -79,7 +79,8 @@ what stops a batch.
 To know whether your change costs anything, run the build without the change (A) and with it (B) in one
 boot, in the order A B B A, at least two runs each; the two A runs show how far the boot drifts by itself.
 For a game variant, a driver switch or a module parameter, write the runs in a plan as in the example. For
-a ps3rsx or Mesa change you make an arm of each build, and `tools/rsx-ab/` runs them:
+a ps3rsx or Mesa change you make an arm of each build (an arm is one side of the comparison, installed so
+the batch can switch to it), and `tools/rsx-ab/` runs them:
 [AB-TESTING.md](../AB-TESTING.md) has every command and the report. A change is a regression when a B arm's
 steady fps is more than 3% below the lower A arm, or its stalls, 1% low or load time are worse than every A
 arm by more than the A arms' spread. A flag resting on one or two runs is rerun with more before it decides
@@ -99,7 +100,8 @@ from `stalls.py`), an A/B's verdict from `tools/rsx-ab/abba-report.py`.
 ## Write it down
 
 Every test is queued under "Scheduled" in [TESTS.md](../TESTS.md) when it is built or proposed, and moves to
-the test log in [log/tests/](../log/README.md) with its results when it has run. Results that become part
+the test log in [log/tests/](../log/README.md) with its results when it has run. You add your test's line
+to TESTS.md in your pull request, or ask the maintainer to. Results that become part
 of the project go into GameDB's records ([games/SUITE.md](../games/SUITE.md#the-results)). Put the report's
 output, the smoke results and who watched the TV in your pull request. Results from an SSD are labelled as
 such: a stock PS3 has a 2.5" hard disk, so its load times and disk stalls are worse. Release the lease when

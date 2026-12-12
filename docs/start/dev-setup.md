@@ -35,8 +35,8 @@ Copy `config.local.mk.example` to `config.local.mk`. It stays on your PC (git ig
 - `PS3_SSH_KEY`: the SSH key the tools use. The default, `~/.ssh/id_ps3`, is fine: leave that line
   commented out.
 
-Most other lines are the maintainer's (secrets, the server) or for netbooting a kernel; a contributor
-starts without them.
+Most other lines are the maintainer's (secrets, the server) or for netbooting a kernel. Leave them as the
+example has them: their placeholder values do no harm.
 
 ## 3. Open up the PS3, by hand
 
@@ -105,6 +105,7 @@ On the PC (`YOUR_NAME` is your GitHub login):
 ```bash
 git clone https://github.com/YOUR_NAME/walnut-linux.git
 cd walnut-linux
+git remote add upstream https://github.com/nanobyte-dev/walnut-linux.git   # the project, for git fetch upstream
 make hooks                                  # once per clone
 make doctor                                 # what this PC lacks, each with its fix
 cp config.local.mk.example config.local.mk  # then set PS3_IP and PS3_USER in it

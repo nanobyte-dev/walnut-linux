@@ -13,7 +13,7 @@ phases than a stock console would see.
 
 ## Scheduled
 
-### Played sessions: the Walnut Games round (the user plays both sides)
+### Played sessions: the Walnut Games round (the maintainer plays both sides)
 
 One game at a time: the PS3 is measured, the PC copy beside it is the picture and behaviour to
 compare with ([GAMEDB.md](GAMEDB.md), SUITE.md "Played sessions"). `tools/play-test.sh start GAME
@@ -58,7 +58,7 @@ edit the todo.toml, not the table.
 | 21 | [Heroes of Might and Magic II (fheroes2)](https://walnut.nanobyte.dev/gamedb/games/heroes-of-might-and-magic-2/) | Scrap · 53 | fheroes2 | needs the data | Play again once the hang is understood: a few turns, a battle, a save and a load; the music and effects by ear. |
 <!-- /gamedb:session-queue -->
 
-### Process check on every run (the user, 2026-10-29; built, smoke done)
+### Process check on every run (built, smoke done)
 
 Every bench and session run keeps `processes-{start,mid,end}.txt` (one `ps` each) and checks them against
 `bench/harness/allowed-processes.txt`; a browser, a compiler, a second game or any unknown process over

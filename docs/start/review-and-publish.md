@@ -29,7 +29,14 @@ checks may wait until the maintainer approves the run.
 - **walnut: tests** runs the host test suites (`make test`), the commit checks over your pull request's
   commits, and ShellCheck over every script. Its Windows jobs run the installer's tests on Python 3.8 and
   the newest Python. You can run the first two yourself: `make test`, and
-  `make commit-tests RANGE=origin/main..HEAD` for your commits.
+  `make commit-tests RANGE=upstream/main..HEAD` for your commits (`upstream` is the project's repository,
+  [dev-setup.md](dev-setup.md#the-commands-in-one-place) adds it).
+
+A whole `make test` takes about 25 minutes on a PC and skips the suites whose source trees you haven't
+made (every `mesa-*` suite needs `make mesa-work`), so CI's run covers more. Run it once on a fresh clone
+before your change: a suite that is already red there isn't yours, so name it in the pull request
+instead. The commit checks also print `reminders: warning` lines: those are the maintainer's dated to-do
+list (`docs/reminders.toml`), and you can ignore them.
 - **submission: import, don't merge** is required. It passes on an ordinary pull request and fails on one
   that adds a `submissions/` folder or any other private path, so that nobody merges a played session by
   mistake.
@@ -106,8 +113,8 @@ gets updates; older ones are frozen and nothing is backported.
 ```bash
 make hooks                                    # once per clone
 make commit-tests                             # the commit checks, on what you staged
-make commit-tests RANGE=origin/main..HEAD     # the same over your branch's commits
-make test                                     # every host test suite, as CI runs it
+make commit-tests RANGE=upstream/main..HEAD   # the same over your branch's commits
+make test                                     # every host test suite (about 25 minutes)
 git log origin/main..HEAD                     # the maintainer, before a push
 sudo apt update && sudo apt full-upgrade      # on the PS3
 ```

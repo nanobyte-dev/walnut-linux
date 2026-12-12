@@ -28,6 +28,10 @@ type `?` to see what a question means and which values are allowed. When it has 
 the real checks, lists each problem in plain words and offers to ask the related question again. You don't
 write any TOML by hand. `tools/gamedb/author --help` has the whole walkthrough.
 
+Two answers can't be skipped and need the game started once, on a PC with Linux if you have no PS3: its
+process name (start the game, then pick it from `ps -eo comm | sort -u`) and the folders under your home
+where it keeps its settings, such as `.config/<game>`. Find them before you start.
+
 If the game runs on one of the engine folders in `gamedb/engines/`, `engine` goes into `build.toml` and the
 game into the engine's `engine.md`; the checks tell you when one is missing. A game that needs the player's
 own data needs more: see [the data rule](#game-data-is-never-ours-to-publish) below.
@@ -92,7 +96,8 @@ Then run `make hooks` once in the clone, if you haven't. After that every `git c
 checks that CI runs too, and refuses a bad file, a private path or a stale generated block
 (`make commit-tests` runs them by hand). Before you push, run the test suites that cover GameDB
 (`make test ONLY=...`, listed at the end). A whole `make test` runs every suite, as CI does on the pull
-request. Commit only your own files, by path, on a branch of your fork, with a subject of at most 72
+request; [review-and-publish.md](review-and-publish.md#the-checks-on-your-pull-request) says what to expect
+from it on your PC. Commit only your own files, by path, on a branch of your fork, with a subject of at most 72
 characters and the reason in the body.
 
 ## Step 5: open the pull request

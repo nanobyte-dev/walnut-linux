@@ -62,6 +62,7 @@ in the docs: [report it](start/report-a-problem.md).
 - **Phase A, Phase B**: the SSD disk-image test drive. Phase A puts game data and the swap spill in an image file on dev_hdd0; Phase B boots the whole system from it ([GAMEOS-HDD.md](GAMEOS-HDD.md)).
 - **the lease**: `tools/ps3 lock`, a file on the PC that says one person or agent is driving a PS3; the tools of the same account on the same PC wait for `tools/ps3 unlock` (or the lease's expiry). It knows nothing of other PCs or a plain `ssh`.
 - **deploy**: `make deploy`, which installs the packages you built on your PC onto your PS3 through an SSH tunnel; `ONLY=1` installs just the ones you name ([PACKAGING.md](PACKAGING.md)).
+- **walnut-private**: the maintainer's private repository, kept beside the public one, for what can't be public: licensed game data, private lists, security reviews. A contributor's clone doesn't have it and needs nothing from it; when a tool mentions it, it is telling you a file belongs there and not in the public repository.
 
 ## Measuring
 
@@ -75,6 +76,7 @@ in the docs: [report it](start/report-a-problem.md).
 - **warm-up, window**: every bench run skips the first 60 s after loading (warm-up) and measures at least 120 s after it (the window).
 - **1% low**: 1000 divided by the 99th-percentile frame time, in fps.
 - **same-boot A/B**: a change measured against its off-switch in the same PS3 session. Numbers from different boots are not compared. **A B B A** is the usual order of the runs ([AB-TESTING.md](AB-TESTING.md)).
+- **arm**: one side of an A/B comparison, the build or setting it runs: arm A without the change, arm B with it. For a ps3rsx or Mesa change each arm is a build installed so the batch can switch between them.
 - **fps.csv row N**, **row N**: the benchmark batch with `order = N` in gamedb/benchmarks/batches.toml (its numbers in each game's `benchmark/results/<batch>.toml`; [gamedb/benchmarks/README.md](../gamedb/benchmarks/README.md)). Row N of every CSV matrix `make bench-matrix` writes (until 2026-10-26 those CSV files were the records).
 
 ## Packages and versions
