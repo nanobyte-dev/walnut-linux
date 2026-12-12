@@ -91,7 +91,7 @@ PROMPTS = {
     ("test", "process"): "The name of the game's process while it runs.",
     ("test", "home"): "Where the game keeps its settings and saves, relative to your home folder, one per line.",
     ("test", "play_mark"): "A pattern for a line the game prints when play starts.",
-    ("todo", "kind"): "What sort of item is this?",
+    ("todo", "kind"): "What kind of item is this? One of session, benchmark, package, fix, research, upstream (? says what each means).",
     ("todo", "text"): "What needs doing.",
     ("todo", "added"): "The date it was written down.",
     ("todo", "source"): "Where it came from (a plan item, a document).",
@@ -109,9 +109,12 @@ VALUES = {
                           "dropped": "decided against", "impossible": "no open engine exists", "tested": "played on the PS3"},
     ("build", "suite"): {"free": "the game and its data are free", "licensed": "its data is licensed (the maintainer's)",
                          "none": "not in a suite yet"},
-    ("todo", "kind"): {"session": "a played session", "benchmark": "a scripted run", "package": "packaging",
-                       "fix": "a patch to the game or engine", "research": "something to find out",
-                       "upstream": "something to send upstream"},
+    ("todo", "kind"): {"session": "someone has to play the game on the PS3 and rate it",
+                       "benchmark": "a measured run with a script, to compare two settings or repeat a result",
+                       "package": "work on how the game is packaged or what its default settings are",
+                       "fix": "a change to the game's or the engine's own code to make it work",
+                       "research": "something to find out before deciding what to do",
+                       "upstream": "a change to send to the game's own project"},
 }
 
 
@@ -223,19 +226,51 @@ def first_line(text, n=200):
     return s[:n].rsplit(" ", 1)[0] + " ..."
 
 
+# what `?` says where the schema's meaning (written for the docs) names internals a person adding a game doesn't need
+PLAIN = {
+    ("index", "license_source"): "where you read the licence: the Debian package's copyright file (say which version) or the "
+                                 "project's own licence file; the game data's own licence too, when it has one",
+    ("index", "tags"): "tags from gamedb/tags.toml: only the most specific tag of a group, and at least one genre "
+                       "for a game that will be published",
+    ("index", "data_guide"): "the web page where a player reads how to get the game's own data; needed when the game "
+                             "needs data, and left out otherwise",
+    ("index", "data_steps"): "the steps for getting and setting up that data, one sentence per line, with commands "
+                             "in backticks; needed when the game needs data, and left out otherwise",
+    ("index", "designed_for"): "the input the game was made for: pad, or keyboard-mouse for a PC game",
+    ("index", "status"): "where the game stands: candidate (worth trying), tried (started on the PS3), blocked (can't "
+                         "run here yet), dropped (decided against), impossible (no open engine), tested (played on the PS3)",
+    ("build", "packages"): "the Debian packages that install the game; none of them licensed",
+    ("build", "suite"): "which game suite it joins once it runs with picture and sound: free (its data is free), "
+                        "licensed (its data is licensed, so it is not in the public image) or none (not in a suite yet)",
+    ("test", "process"): "the game's process name while it runs",
+    ("test", "home"): "the folders where the game keeps its settings and saves",
+    ("test", "play_mark"): "a pattern for a line the game prints when play starts",
+    ("todo", "kind"): "the kind of work this item is; each kind is explained below",
+    ("todo", "source"): "where the item came from: a plan item (PLAN 2.6), a document, ...",
+}
+
+
+def plain_text(s):
+    """a schema meaning (Markdown, for the docs) as plain words for the terminal"""
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = s.replace("`", "").replace("**", "")
+    return s
+
+
 def explain(term, kind, key):
     sp = sp_of(kind, key)
-    term.say("  %s" % sp.get("meaning", key))
-    term.say("  Needed: %s." % {"must": "yes, a game page can't exist without it",
+    meaning = plain_text(PLAIN.get((kind, key)) or sp.get("meaning", key))
+    term.say("  %s%s" % (meaning[:1].upper(), meaning[1:]))
+    term.say("  Needed: %s." % {"must": "yes, it can't be left out",
                                 "later": "to publish the game; a draft can leave it for later",
                                 "optional": "no, press Enter to skip it"}[need(kind, key)])
     if (kind, key) in HINTS:
-        term.say("  " + HINTS[(kind, key)])
+        term.say("  " + plain_text(HINTS[(kind, key)]))
     vals = allowed(kind, key)
     if vals:
         term.say("  Allowed values:")
         for v, what in vals:
-            what = what or VALUES.get((kind, key), {}).get(v, "")
+            what = VALUES.get((kind, key), {}).get(v) or plain_text(what or "")
             term.say("    %s%s" % (v, "  " + what if what else ""))
     if sp.get("type") == "list":
         term.say("  %s" % ("One item per line; an empty line ends the list." if key in LINES

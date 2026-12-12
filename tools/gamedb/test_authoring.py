@@ -130,10 +130,30 @@ class NewGame(unittest.TestCase):
     def test_a_question_mark_explains(self):
         rc, out = self.new(self.answers(before={"summary": ["?"]}))
         self.assertEqual(rc, 0, out)
-        self.assertIn("one or two sentences on the game for the catalog's card", out)
+        self.assertIn("One or two sentences on the game for the catalog's card", out)
         rc, out = self.new(self.answers(before={"tags": ["?"]}, id="tuxrace2"))       # the tag list is shown
         self.assertIn("Allowed values", out)
         self.assertIn("fps", out)
+
+    def test_the_help_is_plain_text_without_internals(self):
+        class Say:
+            def __init__(self):
+                self.lines = []
+
+            def say(self, text):
+                self.lines.append(text)
+
+            def editor(self):
+                return None
+
+        t = Say()
+        for kind in ("index", "build", "test", "todo", "form"):
+            for key in authoring.question_keys(kind):
+                authoring.explain(t, kind, key)
+        text = "\n".join(t.lines)
+        for bad in ("`", "**", "](", "freshhome", "VRAM", ".py", "check.py"):
+            self.assertNotIn(bad, text)
+        self.assertIn("someone has to play the game on the PS3 and rate it", text)
 
     def test_a_refused_answer_is_asked_again(self):
         rc, out = self.new(self.answers(before={"homepage": ["not a url"], "tags": ["fun"], "controller": ["joystick"]}))
