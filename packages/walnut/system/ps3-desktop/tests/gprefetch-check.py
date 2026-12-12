@@ -21,7 +21,11 @@ worktree's .git file isn't).
      direct reclaim, swapping) with made-up /proc numbers; a stale list not read
   5. game-run end to end with a fake game (a Python script mapping one pack, reading another and
      a texture file): learn, the pages dropped, fetch (exec: the game keeps its pid), the pages back;
-     exit statuses passed on"""
+     exit statuses passed on
+  The learn, budget and game-run checks (3 to 5) run on a made-up page cache (gprefetch_fakecache.py), not the
+  host's: a busy desktop that evicts, holds or reads pages cannot change them. Only step 2 asks the real kernel
+  (mincore, DONTNEED, FIEMAP on real files)."""
+import json
 import os
 import shutil
 import subprocess
@@ -35,6 +39,8 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "files" / "libexec" / "ps3-game-prefetch"   # the program; its code:
 sys.path.insert(0, str(SCRIPT.parent))
 import ps3_game_prefetch as gp  # noqa: E402
+sys.path.insert(0, str(HERE))
+import gprefetch_fakecache as fc  # noqa: E402
 PAGE = gp.PAGE
 FAILS = []
 
@@ -45,7 +51,28 @@ def check(what, cond, got=None):
         FAILS.append(what)
 
 
+FAKE = None   # the FakeCache in use (the in-process checks), or None: the real page cache
+
+
+class fake_cache:
+    """with fake_cache(): the in-process checks use a made-up page cache (gprefetch_fakecache.py)"""
+
+    def __enter__(self):
+        global FAKE
+        FAKE = fc.FakeCache(gp).__enter__()
+        return FAKE
+
+    def __exit__(self, *exc):
+        global FAKE
+        FAKE.__exit__(*exc)
+        FAKE = None
+
+
 def drop(*paths):
+    if FAKE:
+        for p in paths:
+            FAKE.pages.pop(fc.FakeCache.key(os.stat(p)), None)
+        return
     for p in paths:
         fd = os.open(p, os.O_RDONLY)
         os.fdatasync(fd)
@@ -63,6 +90,8 @@ def drop(*paths):
 
 
 def resident_pages(p):
+    if FAKE:
+        return len(FAKE.pages.get(fc.FakeCache.key(os.stat(p)), ()))
     m = gp.Mapped(str(p))
     try:
         return sum(n for _, n in gp.runs_of(m.vec(), 1))
@@ -72,6 +101,10 @@ def resident_pages(p):
 
 def touch(p, start, n):
     """pages [start, start + n) of p read into the page cache"""
+    if FAKE:
+        size = os.stat(p).st_size
+        FAKE.add(fc.FakeCache.key(os.stat(p)), start, max(0, min(n, (size + PAGE - 1) // PAGE - start)))
+        return
     with open(p, "rb") as f:
         f.seek(start * PAGE)
         f.read(n * PAGE)
@@ -350,18 +383,28 @@ def end_to_end(w):
     env = dict(os.environ, PS3_GAME_PREFETCH_DIR=str(lists))
     env.pop("PS3_GAME_PREFETCH_GAME", None)
     drop(p1, p2, tex)
-    cmd = [str(SCRIPT), "game-run", "--mode", "learn", "--key", "/usr/games/fake", "--",
-           sys.executable, "-I", str(game), str(root / "share" / "games" / "fake"), "1.5", "3"]
+    # the host's page cache is not read: the program runs under a made-up one (gprefetch_fakecache.py) seeded with
+    # what the fake game reads (pack1's first 2 MB, the texture, pack2's 1 MB to 1.5 MB), so a busy desktop that
+    # evicts or holds pages cannot change what is learnt or fetched
+    seed = root / "seed.json"
+    key = lambda f: "%d:%d" % (os.stat(f).st_dev, os.stat(f).st_ino)   # noqa: E731
+    seed.write_text(json.dumps({key(p1): [[0, 512]], key(tex): [[0, 256]], key(p2): [[256, 128]]}))
+    empty = root / "empty.json"
+    empty.write_text("{}")
+    log = root / "reads.log"
+    fake = [sys.executable, "-I", str(HERE / "gprefetch_fakecache.py")]
+    cmd = fake + [str(seed), str(log), "game-run", "--mode", "learn", "--key", "/usr/games/fake", "--",
+                  sys.executable, "-I", str(game), str(root / "share" / "games" / "fake"), "1.5", "3"]
     p = subprocess.run(cmd, env=env, capture_output=True, text=True)
     check("game-run learn: the game's exit status (3)", p.returncode == 3, (p.returncode, p.stderr[-400:]))
     check("game-run learn: game-learn line", "game-learn" in p.stderr, p.stderr[-400:])
     _, g = gp.find_list(str(lists), ["/usr/games/fake"])
     check("game-run learn: list found through the --key link", g is not None and {str(p1), str(p2), str(tex)} <= set(g.entries),
           (sorted(g.entries) if g else None, p.stderr[-600:]))
-    drop(p1, p2, tex)
-    before = (resident_pages(p1), resident_pages(p2), resident_pages(tex))
-    cmd = [str(SCRIPT), "game-run", "--mode", "fetch", "--key", "/usr/games/fake", "--",
-           "sh", "-c", 'echo "pid $$"; sleep 1; exit 5']
+    log.unlink(missing_ok=True)
+    before = (0, 0, 0)   # nothing in the made-up cache: the fetch's own reads are what it holds afterwards
+    cmd = fake + [str(empty), str(log), "game-run", "--mode", "fetch", "--key", "/usr/games/fake", "--",
+                  "sh", "-c", 'echo "pid $$"; sleep 1; exit 5']
     t = time.monotonic()
     pr = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     out, err = pr.communicate()
@@ -369,9 +412,10 @@ def end_to_end(w):
           pr.returncode == 5 and out.strip() == "pid %d" % pr.pid, (pr.returncode, out, pr.pid))
     check("game-run fetch: game-fetch line, nothing learnt", "game-fetch" in err and "game-learn" not in err, err[-400:])
     time.sleep(0.3)
-    after = (resident_pages(p1), resident_pages(p2), resident_pages(tex))
+    read = fc.read_log(str(log))
+    after = tuple(len(read.get((os.stat(f).st_dev, os.stat(f).st_ino), ())) for f in (p1, p2, tex))
     check("game-run fetch: the pages back (pack1 2 MB, pack2 0.5 MB, the texture)", before == (0, 0, 0) and
-          after[0] >= 512 and after[1] >= 128 and after[2] >= 256, (before, after))
+          after[0] >= 512 and after[1] >= 128 and after[2] >= 256, (before, after, err[-300:]))
     check("game-run fetch: quick (%.1f s)" % (time.monotonic() - t), time.monotonic() - t < 5)
     p = subprocess.run([str(SCRIPT), "game-show", "--dir", str(lists), "/usr/games/fake"], capture_output=True, text=True)
     check("game-show", p.returncode == 0 and "pack1.pk3" in p.stdout, p.stdout[-300:])
@@ -398,9 +442,10 @@ def main():
         pieces()
         walk_order()
         real_files(base)
-        lists, exe, files = learning(base)
-        os.environ["HOME"] = home or "/"
-        budget(base, lists, exe, files)
+        with fake_cache():
+            lists, exe, files = learning(base)
+            os.environ["HOME"] = home or "/"
+            budget(base, lists, exe, files)
         end_to_end(base)
     finally:
         if home is not None:
