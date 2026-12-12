@@ -8,7 +8,7 @@ login and X setup, the browser, how game mode starts, leaves and recovers, and w
 the console. Read it if you change the desktop, the game launcher or the memory arrangement. The measured
 memory budget is in [MEMORY.md](MEMORY.md).
 
-Last updated: 2026-11-01.
+Last updated: 2026-12-12.
 
 The PS3 boots straight into an Openbox desktop (tint2 panel, PCManFM for the desktop icons and files) running on the RSX. While a game runs, game mode gets the rest of the desktop out of the way so the game has the memory, and puts everything back when the game ends. The desktop has run on the PS3 since 2026-10-14. Game mode's menu path and its wallpaper and services handling have run there too, but its automatic start, the escape keys and the return time have never been seen at the TV (see "What has run on the PS3"). Game mode has also never been benchmarked: every bench number in these docs was taken with the desktop stopped.
 
@@ -16,7 +16,7 @@ The package layout is in [PACKAGING.md](PACKAGING.md), the measured memory budge
 
 ## The rules game mode follows
 
-The maintainer's rule [Memory trims](RULES.md#memory-trims) (2026-10-17) is the design:
+The maintainer's rule [Memory trims](RULES.md#memory-trims) is the design:
 
 - Trim only what does not hurt quality of life. System services keep working, and so do the things a desktop user expects (wallpaper, applets, services in normal use).
 - The memory comes from game mode. While a game runs, the rest gets out of the way (unloaded, frozen, paused) and comes back after, instead of being disabled for good. Careful work, nothing risky shipped untested.
@@ -62,7 +62,7 @@ The menu has Shut down and Reboot entries. The user D-Bus runs under systemd (`d
 NetSurf 3.11 (`netsurf-gtk`, in the image's base layer) is the browser: the default for web links (`ps3-desktop`'s
 `mimeapps.list`) and in the menu. It runs no JavaScript.
 
-The user picked WebKitGTK as Walnut's browser on 2026-10-28. Its shell is packaged: `badwolf` (Badwolf 1.4.0 with
+Walnut's browser is WebKitGTK. Its shell is packaged: `badwolf` (Badwolf 1.4.0 with
 our patches, `packages/patched/desktop/badwolf/`): tabs, a location bar that also searches, back, forward, reload,
 a start page, downloads, the usual shortcuts, every tab in one web process, hardware acceleration off, JavaScript
 on, "Walnut" in the User-Agent, walnut:// links to the desktop, no GPU in any of its processes (patch 0007). It is
@@ -70,7 +70,7 @@ not the default and not in the image. Debian's
 WebKitGTK 2.52.6 crashes on nearly every page on the PS3 (big-endian bugs; 2.54 has no big-endian renderer at all), so
 the engine is our own build of 2.52.6, `webkit2gtk` (`packages/patched/desktop/webkit2gtk/`): the big-endian fixes,
 the GTK 3 flavour only, and no WebGL, WebRTC, WebAudio, speech synthesis and the like. On the PS3 (2026-10-29,
-installed by hand for the user to try) it draws every page right but slowly: about 20 s for a GameDB page, a
+installed by hand to try) it draws every page right but slowly: about 20 s for a GameDB page, a
 scroll step 0.3-0.9 s and seconds after a pause, video a slideshow; the browser and the desktop together don't fit
 in the RAM ([research/BROWSERS.md](research/BROWSERS.md#our-build-on-the-ps3-2026-10-29)). Game mode freezes it
 like any desktop program. The desktop's side is ready for
@@ -120,7 +120,7 @@ Nothing is stopped for good: network, SSH, sound, Bluetooth (the DualShock 3), l
 
 **The kicker.** On kernels without the lost-decrementer fix, idle PPE threads sleep through their timer and the game stalls for seconds ([STALLS.md](STALLS.md)). `ps3-kick`, started by game mode as the unit `ps3-game-kick` (the stopgap, written before the fix was found), sends a cross-CPU wakeup to PPE thread 1 every 10 ms (`KICK_MS=10`). `PS3_GAME_KICK=on|off|force` (the game's environment, or `/etc/default/ps3-game-mode`; the game's value wins) controls it. It skips itself when the kernel has the fix (`/sys/module/kernel/parameters/ps3_idle_prep` reads `Y`), which is the case on the release kernel .472; `force` runs it anyway. It is to be retired once the fixed kernel is the default (PLAN 1.2). It has not been seen working through game mode on the PS3.
 
-**Real-time audio.** A game's audio thread runs at `SCHED_RR` priority 1, above everything at normal priority, so a game that keeps the PPE busy doesn't starve its own sound (the user, 2026-10-28: glitchy audio is worse than slower graphics). Two parts, both in `ps3-desktop`. `/etc/security/limits.d/ps3-rt-audio.conf` gives the `audio` group (the desktop user is in it) `rtprio 10`, soft and hard, from the next login: OpenAL Soft's mixer asks for priority 1 itself and gets it, in game mode or not. SDL (`SDLAudioP<n>`, which asks only RTKit, and Walnut has none) and libraries that ask for nothing (SFML's miniaudio in Extreme Tux Racer) get it from game mode: while a game is registered, the guard runs `ps3-rt-audio scan` on its scope's processes every 2 s for the first minute, then every 10 s (about 40 ms of PPE time a scan), and sets priority 1 on threads named `SDLAudioP*`/`SDLAudioC*` and on any thread waiting in poll or ioctl on a `/dev/snd/pcm*` or `/dev/snd/timer` descriptor. Never a main thread, never a thread already off `SCHED_OTHER` (Mesa's disk-cache thread is `SCHED_BATCH`; X, Mesa and the SPU workers stay normal), never above 1; a thread of ours that uses more than 80% of a hardware thread over 5 s goes back to normal for good, and the kernel's RT throttling (95%) stays. The journal has `ps3-rt-audio: SCHED_RR 1: SDLAudioP19/<tid> of dsda-doom/<pid> (named)`. `PS3_GAME_RT_AUDIO=off` in a game's environment leaves its threads alone; a game run with `PS3_GAME_MODE=off` keeps only what its library asks for (OpenAL's). Measurements and the reasons against RTKit: [SPU-AUDIO.md "Real-time mixer"](SPU-AUDIO.md#real-time-mixer).
+**Real-time audio.** A game's audio thread runs at `SCHED_RR` priority 1, above everything at normal priority, so a game that keeps the PPE busy doesn't starve its own sound (the maintainer's rule: glitchy audio is worse than slower graphics). Two parts, both in `ps3-desktop`. `/etc/security/limits.d/ps3-rt-audio.conf` gives the `audio` group (the desktop user is in it) `rtprio 10`, soft and hard, from the next login: OpenAL Soft's mixer asks for priority 1 itself and gets it, in game mode or not. SDL (`SDLAudioP<n>`, which asks only RTKit, and Walnut has none) and libraries that ask for nothing (SFML's miniaudio in Extreme Tux Racer) get it from game mode: while a game is registered, the guard runs `ps3-rt-audio scan` on its scope's processes every 2 s for the first minute, then every 10 s (about 40 ms of PPE time a scan), and sets priority 1 on threads named `SDLAudioP*`/`SDLAudioC*` and on any thread waiting in poll or ioctl on a `/dev/snd/pcm*` or `/dev/snd/timer` descriptor. Never a main thread, never a thread already off `SCHED_OTHER` (Mesa's disk-cache thread is `SCHED_BATCH`; X, Mesa and the SPU workers stay normal), never above 1; a thread of ours that uses more than 80% of a hardware thread over 5 s goes back to normal for good, and the kernel's RT throttling (95%) stays. The journal has `ps3-rt-audio: SCHED_RR 1: SDLAudioP19/<tid> of dsda-doom/<pid> (named)`. `PS3_GAME_RT_AUDIO=off` in a game's environment leaves its threads alone; a game run with `PS3_GAME_MODE=off` keeps only what its library asks for (OpenAL's). Measurements and the reasons against RTKit: [SPU-AUDIO.md "Real-time mixer"](SPU-AUDIO.md#real-time-mixer).
 
 **Settings.** `/etc/default/ps3-game-mode` (not shipped; the defaults are the ones above) takes `FREEZE_UNITS`, `RECLAIM_SYSTEM`, `DROP_CACHES`, `COMPACT`, `KICK`, `KICK_MS` and `GAME_SYSCTLS` (`vm.*` values with one number, set only while a game runs and restored after; none by default). `PS3_GAME_MODE=pads` (only the gamepads part) and `PS3_GAME_PREFETCH=on|off|keep` are baselines for A/B runs on the same boot: `off` is game mode without the file record and fetch, `keep` leaves the desktop its file pages and sends only its anonymous memory to swap.
 
@@ -151,7 +151,7 @@ Before joining game mode, the game and its children move out of `ps3-desktop.sli
 
 ### Getting out of a game
 
-A hung game in game mode must not trap you (the user, 2026-10-18). At the TV:
+A hung game in game mode must not trap you. At the TV:
 
 - **Ctrl+Alt+Esc** closes the game in front and ends game mode. It is an Openbox keybinding that runs `ps3-game-escape`; Openbox lives with X in `ps3-display.slice` and is never frozen.
 - **Hold the PS button for 3 s** on the DualShock 3 (or a pad's guide/home button) does the same. A short press stays the game's. `ps3-pad-escape` reads the pads' event devices (no grab) only while game mode is on, so it works even when a game holds the keyboard. It is Python and costs a few MB while game mode is on.
@@ -177,9 +177,9 @@ It is now off by default. The same-boot A/B on the PS3's USB disk (2026-10-18, k
 
 ## What has run on the PS3
 
-Seen there so far: the menu path (`ps3-game`, which caught the jgmenu freeze), the wallpaper and services getting out of the way, the slow return after [OpenArena](../gamedb/games/openarena/) (about 30 s, which led to the desktop prefetch), and the desktop itself since 2026-10-14. ps3-desktop 0.474 is installed (it carries 0.458's jgmenu fix, `ps3-x-ready` and the escape keys), and none of the escape keys has been tried at the TV.
+Seen there so far: the menu path (`ps3-game`, which caught the jgmenu freeze), the wallpaper and services getting out of the way, the slow return after [OpenArena](../gamedb/games/openarena/) (about 30 s, which led to the desktop prefetch), real-time audio started from game mode's guard, and the desktop itself, which is the console's everyday session. The shipping ps3-desktop carries the jgmenu fix, `ps3-x-ready` and the escape keys, and none of the escape keys has been tried at the TV.
 
-Not seen on the PS3: the automatic start (`ps3-game-detect`, including F11 and a game started from a terminal), the desktop prefetch's return time, the kicker unit (`ps3-game-kick`; it skips itself on a kernel with `ps3_idle_prep` on), the game prefetch from game mode (the bench's learn runs used the harness's `game-run`), and `gamemode-check.sh`'s numbers. [TESTS.md](TESTS.md) lists "Game mode at the TV" as waiting for the user (PLAN 1.8 to 1.13, 4.2, 4.4); nothing has run since. The manual list for the user's return: [Luanti](../gamedb/games/luanti/) from the menu (sound and game mode), a terminal game with F11, the desktop's return time, Ctrl+Alt+Esc and the PS button hold, Alt+Tab and Win+D.
+Not seen on the PS3: the automatic start (`ps3-game-detect`, including F11 and a game started from a terminal), the desktop prefetch's return time, the kicker unit (`ps3-game-kick`; it skips itself on a kernel with `ps3_idle_prep` on), the game prefetch from game mode (the bench's learn runs used the harness's `game-run`), and `gamemode-check.sh`'s numbers. [TESTS.md](TESTS.md) lists "Game mode at the TV" as waiting for the maintainer (PLAN 1.8 to 1.13, 4.2, 4.4). The manual list for that session: [Luanti](../gamedb/games/luanti/) from the menu (sound and game mode), a terminal game with F11, the desktop's return time, Ctrl+Alt+Esc and the PS button hold, Alt+Tab and Win+D.
 
 PLAN 2.2 is the benchmark round through game mode (games started from the desktop, as players do, on the same boot as a desktop-stopped baseline). Until it runs, the bench numbers say how builds compare, and not whether a player sees the same fps.
 
@@ -195,43 +195,8 @@ All in `packages/walnut/system/ps3-desktop/tests/` and `bench/`, none needing th
 | `kick-check.sh` | the kicker's switches |
 | `gamemode-check.sh` (`bench/`) | on the desktop: memory idle, in game mode and after, and checks that everything frozen or unloaded comes back (guard gone, nothing frozen, same helpers alive, PCManFM desktop and wallpaper, tray icons, pads, the user and system buses, X, ALSA, the network). Options `-t`, `-a`, `-m`, `--crash`, `--two`, `--sound`; results in `/var/tmp/ps3-bench/<stamp>-gamemode/`. It has never run on the PS3 |
 
-## Early performance fixes (2026-10-14)
-
-The first performance round, when Linux had 165 MB of RAM and the root was on NFS. The kernel now gives 217 to 222 MB (the release kernel; [KERNEL-MEMORY.md](KERNEL-MEMORY.md)), the root is on the USB disk, and swap is the VRAM swap in front of the USB swap partition plus zram; the table is kept for the reasons and for what is still true.
-
-| Problem | Effect | Fix |
-|---|---|---|
-| `ps3_defconfig` enables lockdep and lock/list debugging (`PROVE_LOCKING`, `DEBUG_LOCKDEP`, `DEBUG_LIST`, `DEBUG_WW_MUTEX_SLOWPATH`, `DEBUG_RWSEMS`, `DEBUG_IRQFLAGS`) | every lock checked against a dependency graph; the kernel image took 30 MB in RAM (lockdep tables about 10 MB of BSS) | turned off: 15 MB |
-| NFS root default `rsize`/`wsize` 4 KB | 8 MB/s sequential, about 24 ms per page-fault read, about 95% system time during installs | 64 KB on the command line |
-| PulseAudio (33 MB), blueman's helper (25 MB) running at idle | about 58 of 165 MB | removed / on demand |
-| No perf events | could not profile | `CONFIG_PERF_EVENTS` |
-
-Measured after those fixes:
-
-- Boot: systemd 13.8 s (1.2 s kernel, 12.6 s userspace); SSH answered 21 s after the kexec (was about 40 s). RAM 177 MB total, 117 MB available at the shell (was 165 and about 80).
-- Installing the icon theme took 86 s; with 4 KB NFS it had not finished unpacking after 20 minutes.
-- LXQt's start (X up to the desktop window) took 25 s (was 2 to 3 minutes). Idle LXQt: 75 MB available, 90 MB in zram, no swap traffic; lxqt-panel 24 MB, pcmanfm-qt 32 MB, Xorg 21 MB RSS.
-- A CPU-bound shell loop took 11.2 s, 11x slower than on the Ryzen-class dev PC: branchy, interpreted code is where the in-order PPE hurts most. The PPE per thread is closer to a Pentium 4 than a Core 2.
-- The GART reservation went to 16 MB on 2026-10-15 (from 32). Measured with Openbox and [ClassiCube](../gamedb/games/classicube/): 27 MB used while Mesa put vertex buffers in GART and every process and context had 4 x 512 KB push buffers; 9 MB once vertex buffers moved to VRAM and PS3 push buffers shrank (2 x 64 KB per screen, 2 x 256 KB per context). (The GART now grows on demand from CMA.) ClassiCube's occasional stutters then coincided with kswapd/zram activity and NFS major faults.
-- Under LXQt on NFS, the PS3 re-read 10 GB in about 30 minutes, and one `apt-get` sat in D state for 20+ minutes on a file page (`filemap_fault`) while other NFS reads worked; only a reboot cleared it. Package work is done with the desktop stopped.
-- `top` and `vmstat` show about 98% hardirq ("hi") even with X stopped and ps3rsx unloaded: an artifact of tick-based CPU accounting on the PS3, not load.
-- Don't run `perf record -a -g`: it hung the PS3 (its `sleep 60` workload blocked in D state about 4 minutes after boot, then userspace and the network stopped, with netconsole printing hung-task warnings). The suspect is system-wide call-graph sampling through the Cell PMU behind lv1. Profiling approaches that work are in [PROFILING.md](PROFILING.md).
-- zram compresses these pages about 5:1 (lzo-rle). The kernel has no PSI (`/proc/pressure`), so `MemAvailable` and `SwapFree` are the signals; a 2 s memory log (`~/mem.log`) is how to tell why SSH stopped answering (it did on the first LXQt run with PulseAudio and blueman running).
-- The `os_area_queue_work_handler: Could not update FLASH ROM` line on netconsole is the kernel wanting to save the RTC offset to flash. Flash writes are compiled out; nothing was written.
-
-Graphics fixes found while bringing the desktop up (2026-10-14):
-
-- Resizing GL windows leaked about 3 window-sized buffers per resize until VRAM ran out; Mesa 0011 makes nv30 surfaces release their texture. Graph exception 0x106 came from a swizzled render target 1 pixel wide, which glamor creates; Mesa 0012 keeps them linear, and the validator rejects them. Checked with a 400-step drag of `xeglgears` in LXQt: no exception, constant memory.
-- The glibc `memcpy` into VRAM mappings hits a `dcbz` trap and runs at 19 MB/s. Antialiased drawing (xclock-style) took glxgears from 58 to about 12 fps for that reason. A store loop for memcpys into VRAM mappings, and counting the alignment faults, are listed in [backlog/platform.md](backlog/platform.md).
-
 ## Not done
 
 Open items from the desktop plans, moved to [backlog/platform.md](backlog/platform.md): the hardware cursor, TearFree, sound through PulseAudio or PipeWire if ALSA alone is not enough, desktop application quality (the browser, mpv video decode, responsiveness, the `dcbz` fix), Wi-Fi from nm-applet and NetworkManager owning eth0 now that the root is not on NFS, and the couch session with only the controller (PLAN 4.7, 4.8, 4.11, 4.14).
 
-## History
-
-- 2026-10-14: LXQt chosen and brought up (`startx /usr/bin/startlxqt`, no Mesa environment variables) with the root on NFS. Memory was the limit, so it moved to IceWM, then on 2026-10-15 to Openbox after the comparison above. The plan, the LXQt package list and its kernel changes are in the archive.
-- 2026-10-17: the rule "memory comes from game mode, not from trimming the desktop" and the first game mode (PLAN, RULES.md [Memory trims](RULES.md#memory-trims)).
-- 2026-10-18: the menu freeze (0.456), the escape keys (0.458), game prefetch switched off by default (0.474).
-
-Older versions and the dated history: [archive/DESKTOP-PLAN.md](archive/DESKTOP-PLAN.md), [archive/PERF.md](archive/PERF.md).
+Older versions, the first performance round and the dated history (both moved to the end of the archived plan): [archive/DESKTOP-PLAN.md](archive/DESKTOP-PLAN.md), [archive/PERF.md](archive/PERF.md).
