@@ -673,10 +673,10 @@ game's own. `PS3_GAME_PREFETCH_GAME` now defaults to off (ps3-desktop); the code
 
 Moved here unchanged from docs/STALLS.md, which now describes the current state only.
 
-- 2026-10-17 evening: first recorder runs; the gameplay-only columns added after [OpenArena](../gamedb/games/openarena/)'s reloads
+- 2026-10-17 evening: first recorder runs; the gameplay-only columns added after [OpenArena](../../gamedb/games/openarena/)'s reloads
   turned out to be most of its stall time.
 - 2026-10-18 ~02:40-03:20 (row 55, commit b9a4187): recorder off/on alternation shows it removes
-  stalls; OpenArena's remaining stalls are CPU, [BananaBread](../gamedb/games/bananabread/)'s disk.
+  stalls; OpenArena's remaining stalls are CPU, [BananaBread](../../gamedb/games/bananabread/)'s disk.
 - 2026-10-18 ~04:00 (row 56, commit fce0c5b): probe and wakers; the lost decrementer confirmed on the
   idle thread; the 10 ms kicker halves OpenArena's gameplay stalls and becomes the stopgap.
 - 2026-10-18 15:13 (row 66, commit e59c09a): `local/0009` on .419, on/off in game (SSH-polled).
