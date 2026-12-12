@@ -32,7 +32,7 @@ run = ["sh", "packages/walnut/system/ps3-desktop/tests/power-menu-check.sh"]
 
 [[suite]]
 name = "bench-xwrap"
-what = "ps3-bench.sh's x mode under the console-only X wrapper: vt1's tty as the server's stdin, the client's /dev/null, the tty back to root at desktop (packages/walnut/tools/ps3-gpu-tools/tests/xwrap-stdin-check.sh)"
+what = "ps3-bench.sh's x mode under the console-only X wrapper: vt1's tty as the server's stdin, the client's /dev/null, the tty back to root at desktop; the time limit on the X client (it stops its game before X ends), xinit's 60 s more (packages/walnut/tools/ps3-gpu-tools/tests/xwrap-stdin-check.sh)"
 run = ["bash", "packages/walnut/tools/ps3-gpu-tools/tests/xwrap-stdin-check.sh"]
 
 [[suite]]
@@ -551,5 +551,5 @@ run = ["python3", "-I", "tools/test_secrets.py"]
 
 [[suite]]
 name = "bench-batch"
-what = "bench/harness/batch.sh against stand-ins: a failed run goes on, a run over its hard limit, a thermal alert, a graph exception or a signal stops the batch; the plan check, the summary, the desktop and the end screen (bench/tests/batch-test.sh)"
+what = "bench/harness/batch.sh against stand-ins: a failed run goes on, a run over its hard limit, a thermal alert, a graph exception or a signal stops the batch; the plan check, the summary, the desktop and the end notice (a window on the desktop; the bench console only without one) (bench/tests/batch-test.sh)"
 run = ["bash", "bench/tests/batch-test.sh"]

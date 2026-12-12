@@ -7,7 +7,7 @@
 # Also x mode's time limit: BENCH_TIMEOUT is the client's (inside xinit), xinit's 60 s more; the client's
 # own command line run with a 1 s limit and a stand-in client that takes 1 s to stop its game on SIGTERM
 # ends only after that stop, so xinit (which ends the X server once its client is gone) can't switch the
-# VT back while the game still runs; BENCH_TIMEOUT=0 is no limit, anything but whole seconds refused.
+# VT back while the game still runs; BENCH_TIMEOUT=0 is no limit, 10m is 600 s, a fraction refused.
 here=$(cd "$(dirname "$0")/.." && pwd)
 S=$here/scripts/ps3-bench.sh
 W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
@@ -41,9 +41,12 @@ grep -q 'exec timeout "$0" "$@"'"'"' "${JOB_TIMEOUT:-${BENCH_TIMEOUT:-600}}" "$@
 : > "$W/log"; BENCH_TIMEOUT=0 LOG=$W/log ARGS=$W/args bash "$W/run.sh"; mapfile -d '' -t A < "$W/args"
 [ "${A[5]}" = 0 ] && grep -qx "job_timeout=" "$W/log" && ok "x: BENCH_TIMEOUT=0 is no limit for either" ||
 	bad "x: BENCH_TIMEOUT=0 gave ${A[5]} / $(grep job_timeout "$W/log")"
-: > "$W/log"; BENCH_TIMEOUT=10m LOG=$W/log ARGS=$W/args bash "$W/run.sh"
-grep -q '^die BENCH_TIMEOUT=10m' "$W/log" && ! grep -q '^quiet' "$W/log" && ok "x: BENCH_TIMEOUT=10m refused before quiet" ||
-	bad "x: BENCH_TIMEOUT=10m: $(tr '\n' ' ' < "$W/log")"
+: > "$W/log"; BENCH_TIMEOUT=10m LOG=$W/log ARGS=$W/args bash "$W/run.sh"; mapfile -d '' -t A < "$W/args"
+[ "${A[5]}" = 600 ] && grep -qx "job_timeout=660" "$W/log" && ok "x: BENCH_TIMEOUT=10m is 600 s, xinit's 660" ||
+	bad "x: BENCH_TIMEOUT=10m gave ${A[5]} / $(grep job_timeout "$W/log")"
+: > "$W/log"; rm -f "$W/args"; BENCH_TIMEOUT=1.5 LOG=$W/log ARGS=$W/args bash "$W/run.sh"
+grep -q '^die BENCH_TIMEOUT=1.5' "$W/log" && ! grep -q '^quiet' "$W/log" && ok "x: BENCH_TIMEOUT=1.5 refused before quiet" ||
+	bad "x: BENCH_TIMEOUT=1.5: $(tr '\n' ' ' < "$W/log")"
 # the client's command line (bash -c ... client LIMIT CMD, as xinit runs it) with a 1 s limit: the stand-in
 # client takes 1 s to stop its game on SIGTERM; the command line ends only after that, so xinit's end of
 # the X server (and the server's VT switch) comes after the game is gone

@@ -31,8 +31,8 @@
 # zones) and stops the command when one reaches BENCH_TEMP_MAX (degrees C, default 80; SYSCON's own
 # shutdown is around 85-90) or raises its alarm; bench.txt gets temp_max= (the hottest reading per
 # zone) and temp_stop=1 for a stopped run. Without the sensors nothing of this happens.
-# BENCH_TIMEOUT (default 600 s) bounds every command (x: whole seconds, the X client's limit; xinit gets
-# 60 s more, below). BENCH_HUD=1: per-second fps from the Gallium
+# BENCH_TIMEOUT (default 600 s) bounds every command (x: whole seconds, m, h or d, the X client's limit;
+# xinit gets 60 s more, below). BENCH_HUD=1: per-second fps from the Gallium
 # HUD into the run directory. BENCH_NOVSWAP=1: VRAM swap off for the run (the first run of anything
 # that might wedge the GPU); desktop turns it back on. BENCH_STALLS=1: ps3-stallrec records the
 # game's main thread and the memory and disk counters every BENCH_STALLS_MS (default 10) ms into
@@ -672,7 +672,11 @@ run|x)
 	mode=$1; label=${2:?label}; shift 2; [ "${1:-}" = -- ] && shift
 	[ $# -gt 0 ] || die "no command"
 	lim=${BENCH_TIMEOUT:-600}
-	[ "$mode" = run ] || [[ $lim =~ ^[0-9]+$ ]] || die "BENCH_TIMEOUT=$lim: whole seconds in x mode"
+	if [ "$mode" = x ]; then	# in seconds here, since xinit's limit adds to it: 10m (as timeout takes it) is 600
+		[[ $lim =~ ^([0-9]+)([smhd]?)$ ]] || die "BENCH_TIMEOUT=$lim: whole seconds (or m, h, d) in x mode"
+		lim=$(( 10#${BASH_REMATCH[1]} ))
+		case ${BASH_REMATCH[2]} in m) lim=$(( lim * 60 )) ;; h) lim=$(( lim * 3600 )) ;; d) lim=$(( lim * 86400 )) ;; esac
+	fi
 	quiet
 	# JOB_IN: the job's stdin (default /dev/null), JOB_TIMEOUT its limit (default BENCH_TIMEOUT): never the
 	# caller's environment's
