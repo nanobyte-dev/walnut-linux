@@ -10,9 +10,8 @@ time, and the same tests run at every rung.
 
 Last updated: 2026-11-01.
 
-The user's plan (2026-10-31): "we test without any of the patches. We run the minimal testing suite.
-With each fix, we expect more tests to pass, until all fixes mean all tests have passed. We can use the
-tests as regression tests in the future."
+The method: test without any of the patches, with the minimal test suite. With each fix more tests
+should pass, until all fixes are in and all tests pass. The tests then serve as regression tests.
 
 So each component's stability fixes (register category `stability`, `gamedb/patches/*/patch.md`) go
 in one rung at a time, in series order, and the same tests run at every rung. The expectations come
@@ -170,13 +169,12 @@ The merged GART check below (the kernel merge agent's part) is run in the same b
 - ps3rsx-vswap-* and the out-of-GART Mesa fixes under real load: the game sessions and benchmarks run
   them on; their off state is a hung task or a crash, not a check.
 
-<!-- BEGIN kernel-merges-2026-10-31 (written by the kernel merge agent; another agent is rewriting the rest of this file: keep this block whole) -->
 ## Kernel merges of 2026-10-31 (testset `build/testsets/kernel-merged/`)
 
 The kernel folds of [MERGES.md](../gamedb/patches/MERGES.md) are a local `~dev` build (its `MANIFEST`
-names the debs and their sha256). The patches and their register entries were committed after this
-check passed (2026-11-01, the result below). One boot, the user present and not playing, the testset's kernel and its ps3rsx module
-installed; the shipped kernel stays in the menu as the way back.
+names the debs and their sha256). One boot, the maintainer present and not playing, the testset's kernel
+and its ps3rsx module installed; the shipped kernel stays in the menu as the way back. The check
+passed; the details of that run are in the [test log](log/tests/2026-11.md#details-of-the-11-01-0038-row).
 
 | Merge | What to check | Pass |
 |---|---|---|
@@ -187,20 +185,3 @@ installed; the shipped kernel stays in the menu as the way back.
 
 The thermal checks of [THERMAL.md](THERMAL.md#ps3-checks-still-to-run) that 0040 and 0041 need are the
 two rows above; the fold changes no code path that runs on the shipped kernel.
-
-**Result, 2026-11-01 00:38-00:54** (one boot of the testset's kernel 6.12.111+ps3.1210~dev20261031171117
-with ps3rsx 0.1209, the user at the console, not playing; raw logs in
-`~/Documents/walnut/process-2026-10-31/ps3-session-KM/`): **passed; the three checks it left open ran later the same day.**
-The command line and dmesg as stated (`64 MiB CMA area for the GART`, `GART 63 MiB (on demand)`, no
-fixed-reservation line); `MemTotal` 222560 kB, equal to kernel .874's in the 2026-10-29 bench snapshots
-(across boots: the shipped kernel wasn't booted in this session), `CmaTotal` 65536 kB. `rsxdrm-smoke
-gart`: 12 x 4 MiB copied with 0 words wrong, the 13th refused as expected; `GART backed by memory`
-12 MiB, 60 MiB during, 12 MiB again within 20 s; no `no GART` and no `no memory to back the GART`.
-`ps3_sm` read both zones (Cell 63.8 C, RSX 57.5 C); at boot `fan: SYSCON automatic`. The game run
-under use (kernel .1220.dev20261101045143, U5d session 2 boot): OpenTTD drew, GART backing 13 -> 20 MiB
-and 12 MiB again within 5 s of the exit, CmaFree 28 -> 11 -> about 20 MB, no GART errors. `sudo poweroff`
-(about 05:20, `sudo -n systemctl poweroff` on the .1210~dev kernel, after a GPU wedge): down within
-about 15 s. The gelic off run (same .1220 boot): no fault and no re-probe, packets kept coming (869 to
-1194); the watchdog was put back on. The first boot ran
-session K's switch repros and session M (TESTS.md History, 11-01 00:38).
-<!-- END kernel-merges-2026-10-31 -->
