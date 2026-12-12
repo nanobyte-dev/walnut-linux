@@ -99,8 +99,9 @@ mono 44.1 kHz voices around the listener into 48 kHz stereo in 512-frame periods
 does (M0's real split had them at 1.7 of OpenArena's 4.7%), and the estimate's 1 cycle an
 instruction and 40 a load-hit-store are guesses, so the mixer's real saving is more likely 25-45%
 than 55%: about 3-5% of OpenArena's CPU (OpenAL 12.4%), 2-3% of ClassiCube's plus its 1.9% of ALSA
-conversion with 16-bit output, about 1% of [SuperTuxKart](../gamedb/games/supertuxkart/)'s. The A/B decides; the commands are in
-[TESTS.md](TESTS.md) "Next".
+conversion with 16-bit output, about 1% of [SuperTuxKart](../gamedb/games/supertuxkart/)'s. The A/B ran in batch ssdroot5 (same boot, new
+library against Debian's stock): OpenArena's steady fps 57.3 against 56.3 (+2%), ClassiCube unchanged
+because it is GPU-bound, and the 16-bit output within noise of the float one.
 
 **Which ALSA path.** The bench runs with the desktop stopped: OpenAL opens `default`, which is
 `plug`, `softvol`, `dmix:CARD=PS3,FORMAT=S16` at 48 kHz (the profile's
@@ -116,7 +117,7 @@ OpenAL's own buffer under dmix is 6 periods of 256 frames, 1536 frames (32 ms). 
 card's DMA from its buffer-empty interrupt, one 256-frame block at a time, and its hw pointer moves
 only there. When that chain of interrupts stops, the card stays RUNNING with its pointer still and
 every dmix client waits for good (OpenAL's "Wait timeout", [games/LOG-FINDINGS.md](games/LOG-FINDINGS.md)
-item 1). Kernel patch local/0047 (not on the PS3 yet) adds a watchdog for that:
+item 1). Kernel patch local/0047 (tested on the PS3 from kernel `.648`) adds a watchdog for that:
 `snd_ps3.dma_watchdog_ms` (default 200, 0 off) restarts the DMA when no buffer-empty interrupt
 came for that long while playing, and `/sys/module/snd_ps3/parameters/dma_stats` counts the
 interrupts by kind and the restarts.
@@ -264,7 +265,9 @@ is its slow unit, so it was not pursued.
 - **Expected on the PS3:** about 40% of the Vorbis decode, so roughly 0.6-0.9 s of SuperTuxKart's
   2.2 s of load-time audio, and part of BananaBread's audio thread (6% of its CPU with the mixer and
   ALSA); a stereo 44.1 kHz stream drops from about 25 M to 15 M estimated cycles a second. No
-  switch: the output is the same, so the A/B is the package against Debian's in the same boot.
+  switch: the output is the same, so the A/B is the package against Debian's in the same boot. It
+  ran in batch ssdroot5: SuperTuxKart's load took 31.5 s with the new libvorbis against 32.2 s with
+  Debian's, 0.7 s less.
 
 ## fluidsynth on the SPEs
 
