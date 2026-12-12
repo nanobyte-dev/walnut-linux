@@ -369,3 +369,17 @@ and `dmesg | grep ps3fb`.
 
 When it passes: default on (`ps3fb.shadow_release=1` in `linux/flavours/*.args`, or the default
 in the patch), then the release flavour.
+
+## History of the reference page
+
+Moved here unchanged from docs/KERNEL-MEMORY.md, which now describes the current state only.
+
+- 2026-10-15: the analysis above, on 6.12.112 debug builds; it replaced HARDWARE-LEVERAGE.md's
+  "~5-10 MB est." for a kernel trim.
+- 2026-10-16: the recommended set shipped as the `ps3-release` flavour, `MemTotal` +8712 kB. While
+  doing it, `STRICT_MODULE_RWX` turned out to select `STRICT_KERNEL_RWX` on powerpc, so both are off.
+- 2026-10-17: rows 5-7 (zram, seccomp, cfg80211) set aside by the user's rule that memory comes
+  from game mode, not from disabling what a desktop user expects ([RULES.md](RULES.md#memory-trims) "Memory trims").
+- 2026-10-18: local/0043 written; it was meant for the .457 test kernel, which never booted, and
+  went into the release kernel .472 instead.
+

@@ -8,17 +8,17 @@ how to reproduce the numbers. The last section describes local/0043, a patch tha
 while X runs (off by default, its PS3 checks not yet run). Read it if you trim the kernel or the boot
 line. The games' side is in [MEMORY.md](MEMORY.md).
 
-Last updated: 2026-11-01.
+Last updated: 2026-12-12.
 
 Where the kernel's share of the PS3's 240 MiB goes, what each config or boot change saves, and the
 console frame that ps3fb can give back while X runs. The release kernel (the `ps3-release`
-flavour, default since kernel .472) carries the measured config cuts: `MemTotal` is +8.7 MB over
-the debug kernel. The console frame release (local/0043, 8 MiB) is in .472 too, but its switch is
-off and its PS3 checks (section 6) have not run. The games' side of memory is
+flavour, the default) carries the measured config cuts: `MemTotal` is +8.7 MB over the debug kernel.
+The console frame release (local/0043, 8 MiB) is in the release kernel too, but its switch is off
+and its PS3 checks (section 6) have not run. The games' side of memory is
 [MEMORY.md](MEMORY.md); changes not made are in [backlog/memory.md](backlog/memory.md).
 
-How the numbers were obtained (2026-10-15, Linux 6.12.112 with our patches; the kernel is now
-Debian's 6.12.111 with the same patches, and the release kernel's `MemTotal` was measured again):
+How the numbers were obtained (first on Linux 6.12.112 with our patches; the kernel is now
+Debian's 6.12 with the same patches, and the release kernel's `MemTotal` was measured again):
 
 - **boot log**: `dmesg` of the running PS3 (6.12.112-ps3-debug-202610151803), read only.
 - **measured, variant**: `vmlinux` variants built from the same patched source (the 15:03 build's
@@ -263,11 +263,10 @@ During games ps3fb's blit thread `ps3fbd` is idle (0 CPU s over 20 s, measured o
 GPU and nobody sees the console. local/0043 (`packages/patched/kernel/linux/patches/local/0043-ps3fb-release-console-shadow.patch`)
 gives that memory back.
 
-**State.** Written and compile-tested 2026-10-18 (`ps3fb.o` clean with W=1 for both configs,
-`vmlinux` links), first built as `6.12.111+ps3.436~dev20261018101906` and in kernel .457 (built,
-never booted). It is in the release kernel 6.12.111+ps3.472, which is the default and runs every
-bench since 2026-10-18 22:10 UTC; `ps3fb.shadow_release` is 0 there, nobody has turned it on, and
-the PS3 checks below have not run. No release or debug `.args` sets it.
+**State.** Written and compile-tested (`ps3fb.o` clean with W=1 for both configs, `vmlinux` links). It
+is in the release kernel, which is the default and runs every bench; `ps3fb.shadow_release` is 0
+there, nobody has turned it on, and the PS3 checks below have not run. No release or debug `.args`
+sets it.
 
 ### What is freed, and where it comes from
 
@@ -359,8 +358,8 @@ retry backoff, takeover after shutdown) are in the patch.
 
 ### PS3 checks
 
-On kernel .472 or later, already installed and the default, so no netboot and no new kernel is
-needed. Same boot for the A/B (the runtime switch), the user not at the PS3, a screenshot or a look at the screen for
+On the release kernel, already installed and the default, so no netboot and no new kernel is
+needed. Same boot for the A/B (the runtime switch), the maintainer not at the PS3, a screenshot or a look at the screen for
 every "console visible" step. Values: `grep -E 'MemTotal|MemFree|MemAvailable|CmaFree'
 /proc/meminfo` and `dmesg | grep ps3fb`. Nothing of this has run yet.
 
@@ -386,22 +385,11 @@ every "console visible" step. Values: `grep -E 'MemTotal|MemFree|MemAvailable|Cm
    during play +8 MB, fps unchanged (ps3fbd is idle in games anyway), less swap. The measurement
    rules apply (desktop stopped, 60 s warm-up, 120 s window, screenshot check).
 9. Reboot and power off from X with the console released: clean (netconsole shows no lv1 errors).
-10. Panic, only with the user's OK (it needs the power button): `echo c > /proc/sysrq-trigger` from
+10. Panic, only with the maintainer's OK (it needs the power button): `echo c > /proc/sysrq-trigger` from
     X with the console released: the screen shows nothing (as before), netconsole has the oops, no
     second oops from ps3fb.
 
 If anything is odd, `echo 0` returns the frame, and 0 is the default anyway. When the checks pass:
 default on (`ps3fb.shadow_release=1` in `packages/patched/kernel/linux/flavours/*.args`, or the default in the patch).
 
-## History
-
-- 2026-10-15: the analysis above, on 6.12.112 debug builds; it replaced HARDWARE-LEVERAGE.md's
-  "~5-10 MB est." for a kernel trim.
-- 2026-10-16: the recommended set shipped as the `ps3-release` flavour, `MemTotal` +8712 kB. While
-  doing it, `STRICT_MODULE_RWX` turned out to select `STRICT_KERNEL_RWX` on powerpc, so both are off.
-- 2026-10-17: rows 5-7 (zram, seccomp, cfg80211) set aside by the user's rule that memory comes
-  from game mode, not from disabling what a desktop user expects ([RULES.md](RULES.md#memory-trims) "Memory trims").
-- 2026-10-18: local/0043 written; it was meant for the .457 test kernel, which never booted, and
-  went into the release kernel .472 instead.
-
-Older versions and the dated history: [archive/KERNEL-MEMORY.md](archive/KERNEL-MEMORY.md).
+Older versions and the dated history (the former History section is at the end of the archived original): [archive/KERNEL-MEMORY.md](archive/KERNEL-MEMORY.md).
