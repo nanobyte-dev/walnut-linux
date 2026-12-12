@@ -8,6 +8,10 @@ game plays. The project's rules, safety rules first, are in [RULES.md](RULES.md)
 layout and the build commands are in [LAYOUT.md](LAYOUT.md). The words and IDs used everywhere are
 in the [glossary](GLOSSARY.md).
 
+New to the project? [start/](start/README.md) walks you through it one task at a time: installing
+Walnut, reporting a problem, setting up a PC and a PS3 for development, changing a package,
+testing a change, adding a game, and how changes are reviewed and published.
+
 ## How these docs are written
 
 These rules hold for every page outside `archive/` and `log/`, which are history and stay as they

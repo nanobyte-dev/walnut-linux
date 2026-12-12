@@ -333,7 +333,7 @@ class Records(unittest.TestCase):
 
     def test_suite_table_matches_readme(self):
         blocks = load_tool("blocks")
-        text = (REPO / "README.md").read_text()
+        text = (REPO / "docs" / "games" / "README.md").read_text()
         body = text.split("<!-- gamedb:suite-table -->\n", 1)[1].split("<!-- /gamedb:suite-table -->")[0]
         self.assertEqual(body, blocks.gen_suite_table(REPO, []))
 

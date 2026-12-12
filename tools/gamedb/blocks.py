@@ -14,7 +14,7 @@ gamedb/**/*.md, README.md and every top folder's README.md, or FILE....
 A generator is a function (repo, args) -> markdown text, registered in GENERATORS. Planned (the plan's
 "Generated from gamedb"): the README game table, GAMEDB's calibration, the TESTS queue, driver-doc
 evidence tables, research tables, "bugs the games found". Now: licensed-names, calibration (docs/GAMEDB.md:
-the rules-1 calibration, score.py over the summary batch), suite-table (README.md: the suite's games, the
+the rules-1 calibration, score.py over the summary batch), suite-table (docs/games/README.md: the suite's games, the
 summary batch's numbers and each game's medal from its played sessions, as the catalog computes it),
 session-queue (docs/TESTS.md: the played-session queue from the games' todo.toml, with each game's medal),
 todo-summary (docs/PLAN.md, docs/backlog/games.md: the per-game open work, counted from the todo.toml files),
@@ -79,7 +79,7 @@ SITE = "https://walnut.nanobyte.dev/gamedb/games/%s/"
 
 
 def gen_suite_table(repo, args):
-    """README.md's suite table: the summary batch's rows (label, steady fps, stalls / 1% low / longest,
+    """docs/games/README.md's suite table: the summary batch's rows (label, steady fps, stalls / 1% low / longest,
     free RAM / VRAM, the note on picture and sound) and the game's medal from its played sessions
     (tools/gamedb/catalog.py's rating; a draft or a game without sessions has none yet)"""
     if args:
