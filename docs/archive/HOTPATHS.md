@@ -484,14 +484,44 @@ batch's) and `EXTRA_DEBS` (the game's deb and -dbgsym of the profiled build, for
 frames); runs need MEM=1 for the Mesa maps (or a record started before Mesa loaded). Delete
 `build/tmp/hotpaths*` afterwards.
 
+## Design of the two dropped patches: fewer submissions (Mesa 0041, 0042)
+
+Moved here from docs/HOTPATHS.md, where they were described as in the series. Both measured neutral and are not
+in it. The text is as it was written.
+
+**0041 nouveau: submit for deferred frees only past a set count (`NV30_FENCE_WORK_KICK=N`).**
+`nouveau_fence_work()` queues a function to run once a fence signals (the staging memory of an
+upload, a destroyed buffer's storage) and submitted the fence's batch as soon as more than 64 waited
+on it, to bound the memory they hold. The threshold is now a field of the fence list (64 by default,
+so nv50 and nvc0 are as before), from `NV30_FENCE_WORK_KICK` on nv30; 0 never submits for it. The
+frees then wait for the next submission there is anyway (0027's at a draw once the GPU caught up and
+enough is queued, a flush, a full push buffer) and hold their memory until then: at most a frame's staging copies and
+orphaned buffers. Same commands in the same order, in fewer submissions.
+
+**0042 nv30: submit a query's batch when its result is wanted, not at its end (`NV30_QUERY_KICK`).**
+1 (the default) submits at the end of every query, as upstream. 0 submits nothing there: a result
+check that finds the report not written submits the batch first, if that hasn't happened
+(`nouveau_fence_flush` on the fence that was current at the query's end), whether the caller waits
+or only polls, so `GL_QUERY_RESULT_AVAILABLE` loops get their answer; nvc0 does the same. 2 is 0
+plus a submission at the end while the GPU has finished everything before (0027's test, one read of
+the fence notifier), so a query never leaves the GPU idle that the old submission would have fed.
+The 124 report slots are recycled by spinning on the oldest: each slot holds the fence of the batch
+that writes it, and in modes 0 and 2 that batch is submitted before the spin. A context that goes
+away waits for its last fence, so no slot outlives its batch. What changes for a frame that waits
+for a result ([BananaBread](../../gamedb/games/bananabread/)'s water): the wait starts at the check instead of the query's end when
+nothing submitted the batch in between, which mode 2 makes rare.
+
+No host test for these two: they change when batches go to the GPU, not what is in them; the A/B
+shows it.
+
 ## History of the reference page
 
 Moved here unchanged from docs/HOTPATHS.md, which now describes the current state only.
 
 - 2026-10-18 early morning: the profiling batch, its PS3-side text files found broken, the analysis
   moved to the PC; 0033 and 0034 written (Mesa ps3.407).
-- 2026-10-18 06:47 (row 57, commit da8239c): 0033 +53% on [BananaBread](../gamedb/games/bananabread/), made the default in ps3.408.
-  07:43 (row 58, commit 350683b): [QuakeSpasm](../gamedb/games/quakespasm/) LUT and the fence pool neutral.
+- 2026-10-18 06:47 (row 57, commit da8239c): 0033 +53% on [BananaBread](../../gamedb/games/bananabread/), made the default in ps3.408.
+  07:43 (row 58, commit 350683b): [QuakeSpasm](../../gamedb/games/quakespasm/) LUT and the fence pool neutral.
 - 2026-10-18 morning: the second round (0035, 0036, cube2 0010, xmoto 0004, `shadow_fast`; Mesa
   ps3.416~dev, ps3rsx 0.250~dev). 14:21 and 14:38 (rows 64-65, commits 31e356a, 0382e3e): the query
   wait's single-run gain not confirmed.

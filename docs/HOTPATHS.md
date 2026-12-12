@@ -5,7 +5,9 @@ layer and the ps3rsx kernel driver, from perf profiles of the suite's games. Rea
 choose an optimisation in the graphics stack.
 
 - The biggest paths: per-draw state work, submissions to ps3rsx, vertex format conversion, buffers.
-- One clear win is on by default: a lookup table for 8-bit vertex attributes (BananaBread +53%).
+- One clear win is on by default: a lookup table for 8-bit vertex attributes (BananaBread +53%). The
+  fence buffer pool is on by default on the PS3 too (Mesa 0077): neutral on fps, about 1 ms less kernel
+  time a frame on BananaBread.
 - Most other switches measured neutral and stay off or were dropped; the AltiVec index scan
   (`NV30_MINMAX_VMX`) gave SuperTuxKart 5 to 10% more fps. The SNORM8 vertex switch is built and
   waits for its re-test on the PS3.
@@ -18,8 +20,9 @@ first same-boot profiling batch (`PERF=1 MEM=1`, Mesa ps3.299, kernel 6.12.111+p
 and seven games from the SSD-root batch ssdroot2 (Mesa ps3.476, kernel .472, ps3rsx 0.443: after
 0033's table, 0036 and the games' batching patches), [below](#gameplay-profiles-on-the-ssd-root-batch-ssdroot2-p1b).
 Of the changes the first one led to, one is a clear win and on by default: Mesa 0033's lookup table
-for 8-bit vertex attributes ([BananaBread](../gamedb/games/bananabread/) (Debian's cube2) +53%). The fence pool (0034), the query wait (0035) and the
-staging pool (0036) measured neutral and stay off; ps3rsx's `shadow_fast` showed no gain in its A/B
+for 8-bit vertex attributes ([BananaBread](../gamedb/games/bananabread/) (Debian's cube2) +53%). The fence pool (0034) measured neutral on fps; later profiles showed it saves kernel time, and on the PS3 it is on by
+default with 16 buffers (Mesa 0077). The query wait (0035) and the staging pool (0036, now part of 0040) measured
+neutral and stay off; ps3rsx's `shadow_fast` showed no gain in its A/B
 (batch ssdroot2, x2 on three games) and stays off. The second ranking led to a third round
 ([below](#third-round-submissions-snorm8-attributes-index-scans)): fewer submissions
 (`NV30_FENCE_WORK_KICK` in 0041, `NV30_QUERY_KICK` in 0042), SNORM8 attributes normalized in the
@@ -185,7 +188,7 @@ CPU-bound. X-Moto (154 fps) and [Neverball](../gamedb/games/neverball/) (80) had
 | 1 | u_vbuf's SNORM8 vertex conversion | BananaBread 44.9%, [QuakeSpasm](../gamedb/games/quakespasm/) 6.1% | Mesa 0033 `NV30_TRANSLATE_LUT` | BananaBread +53% ([byte-normals](../gamedb/engines/cube2/investigations/2026-10-18-byte-normals.md)); **on by default** |
 | 2 | The submission ioctl in ps3rsx | 5.4% in all 9 games | ps3rsx `shadow_fast` | no gain resolved in the A/B (ClassiCube, BananaBread, X-Moto, x2), stays off |
 | 3 | Per-draw state work in st/mesa and nv30 | about 20% together, diffuse | nothing in Mesa; game-side batching | no single patch takes more than ~1% here; the lever is fewer draws in the games |
-| 4 | A buffer allocation and free per fence | 1.3% average | Mesa 0034 `NV30_FENCE_BO_POOL=N` | neutral, off |
+| 4 | A buffer allocation and free per fence | 1.3% average | Mesa 0034 `NV30_FENCE_BO_POOL=N` | neutral on fps; saves kernel time, on by default on the PS3 with 16 (Mesa 0077) |
 | 5 | A query result waited for mid-frame | 10.3% of BananaBread | Mesa 0035 `NV30_QUERY_WAIT` | no fps gain, off; the game-side lever is cube2 0010 ([water-query-wait](../gamedb/engines/cube2/investigations/2026-10-18-water-query-wait.md)) |
 
 Smaller ones from the same profiles: the staging buffer per texture upload (ClassiCube 5.4,
@@ -305,7 +308,8 @@ instead of allocating. A fence is deleted only once signalled (the fence list ho
 its emit until then) or if it was never emitted, so no batch the GPU still runs references a recycled
 buffer; the fence emit only references the buffer in the batch, its contents are never written or
 read. The pool has its own lock (nouveau_fence_new runs both with and without the fence list's lock
-held) and is drained before the screen's device goes away. Off by default.
+held) and is drained before the screen's device goes away. Off by default when 0034 was written; Mesa 0077 turned it on
+with 16 buffers on the PS3, after later profiles showed the kernel time it saves.
 
 ### Target 5: the query result wait (Mesa 0035)
 
@@ -332,7 +336,7 @@ spinning. Measured: no fps gain, off.
 work after the copy freed it (munmap 2.4%, GEM close 0.7%). **8.6% of ClassiCube's CPU** in the
 second-round profile (004514).
 
-**Mesa 0036 `NV30_STAGING_POOL=N`** (N up to 32; 0, the default: off). Write-only uploads up to
+**Mesa 0036 `NV30_STAGING_POOL=N`** (N up to 32; 0, the default: off; since folded into 0040). Write-only uploads up to
 256 KiB take a buffer of their power-of-two size class (4 KiB at least) from a screen-wide pool of
 idle buffers that are still mapped; the fence work that freed the buffer gives it back instead. Only
 buffers whose fence signalled are in the pool (none is in a batch the GPU still runs), so it is
@@ -457,7 +461,7 @@ user prioritises these over game-level fixes). Mesa's inner split is not availab
 | # | Target | Mean share | Games at 4%+ | Per game (%) | Lever |
 |---|---|---|---|---|---|
 | 1 | **Mesa/nv30 in the GL calls** (libgallium: state, draw, translate, upload, the query wait) | 28.6 | 6 of 7 | Sb 62.8, CC 41.2, STK 35.5, OA 23.2, dsda 22.1, Lu 14.6, OTTD 1.1 | split [above](#inside-the-graphics-stack): per-draw state 10.4 (diffuse), submission 5.2, buffers 5.4; the single big ones are [BananaBread](../gamedb/games/bananabread/)'s conversion and query wait, [OpenArena](../gamedb/games/openarena/)'s submissions for deferred frees and [SuperTuxKart](../gamedb/games/supertuxkart/)'s client arrays: Mesa 0043 and 0044 ([third round](#third-round-submissions-snorm8-attributes-index-scans)); 0041 and 0042 for the submissions measured neutral and were dropped |
-| 2 | **Audio mixing and synthesis** (OpenAL Soft's mixer, ALSA's float conversion, FluidSynth, libspeq, Vorbis, SDL_mixer) | 11.9 | 5 of 7 | dsda 30.9, OTTD 16.8, OA 15.0, CC 10.0, Sb 6.0, STK 3.3, Lu 1.3 | built, not run: OpenAL Soft's mixer and libvorbis's `ov_read` without load-hit-stores, OpenAL's output 16-bit so the ALSA plug stops converting (1.9% [ClassiCube](../gamedb/games/classicube/), 0.8 STK, 0.7 OA), fluidsynth's reverb without per-sample divides ([SPU-AUDIO.md](SPU-AUDIO.md#openal-soft-on-the-ppe-conversions-and-output-format)); the music synth is also where the underruns are (dsda 2793, [OpenTTD](../gamedb/games/openttd/) 4172) |
+| 2 | **Audio mixing and synthesis** (OpenAL Soft's mixer, ALSA's float conversion, FluidSynth, libspeq, Vorbis, SDL_mixer) | 11.9 | 5 of 7 | dsda 30.9, OTTD 16.8, OA 15.0, CC 10.0, Sb 6.0, STK 3.3, Lu 1.3 | built and run on the PS3 (batch ssdroot5: OpenArena +2%, libvorbis -0.7 s on SuperTuxKart's load): OpenAL Soft's mixer and libvorbis's `ov_read` without load-hit-stores, OpenAL's output 16-bit so the ALSA plug stops converting (1.9% [ClassiCube](../gamedb/games/classicube/), 0.8 STK, 0.7 OA), fluidsynth's reverb without per-sample divides ([SPU-AUDIO.md](SPU-AUDIO.md#openal-soft-on-the-ppe-conversions-and-output-format)); the music synth is also where the underruns are (dsda 2793, [OpenTTD](../gamedb/games/openttd/) 4172) |
 | 3 | **libc and libm** (memcpy, malloc and free, mutexes, math) | 9.1 | 7 of 7 | STK 15.1, Lu 13.7, OTTD 9.1, OA 8.9, dsda 7.4, CC 4.8, Sb 4.6 | libc6-dbg symbols to say which (named so far: `pthread_mutex_lock` 0.5-1.2%, `__memcmpeq` 0.4-0.7, `malloc`, `cfree` 0.4-0.9) |
 | 4 | **Soft-masked time** (kernel `__replay_soft_interrupts`, `arch_local_irq_restore`) | 8.7 (3.9 without OpenTTD) | 5 of 7 | OTTD 37.6, Lu 5.7, CC 5.0, OA 4.1, dsda 4.1, Sb 2.5, STK 1.7 | real time, split by where interrupts came back on ([below](#soft-masked-time-and-the-staging-buffer-per-frame)): OpenTTD's is its per-frame staging buffer (Mesa 0040); elsewhere hash faults 0.2-1.6, ALSA's stream lock 0.1-1.3, system call entry and exit 0.3-1.0, wakeups 0.1-1.1 (kernel local/0046 takes one lv1 call off every hash fault) |
 | 5 | **ps3rsx submission and validation** (`ps3rsx_shadow_burst`, `_validate`, the push ioctls, ww_mutex) | 3.6 | 3 of 7 | CC 6.8, OA 5.6, Sb 4.6, dsda 3.3, STK 2.5, Lu 2.0 | `shadow_fast` measured no gain, so this is the structural cost of the software channel switch; fewer, larger submits are the game-side lever |
@@ -489,6 +493,9 @@ switches ([below](#measured-0041-0042-0044)):
   set count instead of past 64, to remove the submissions that were 12.5% of OpenArena gl2min.
 - 0042 (`NV30_QUERY_KICK=0` or `2`) submitted a query's batch when its result was wanted, not at
   its end, to remove the submission BananaBread's water query caused (5.6%).
+
+Their design (the three modes of `NV30_QUERY_KICK`, how the report slots are recycled) is in
+[the archive](archive/HOTPATHS.md#design-of-the-two-dropped-patches-fewer-submissions-mesa-0041-0042).
 
 Not picked: the per-draw state; the query wait itself (the GPU is behind there: cube2 0010 is the
 lever); [ClassiCube](../gamedb/games/classicube/)'s and [dsda-doom](../gamedb/games/dsda-doom/)'s one submission a frame (ps3rsx's per-word cost, which
@@ -772,7 +779,7 @@ only. Steady fps unless noted.
 |---|---|---|---|
 | 0033 `NV30_TRANSLATE_LUT` | [BananaBread](../gamedb/games/bananabread/) 25.9 -> 39.6 (+53%), `low1` 18.2 -> 26.9, x2, on the spectator demo of that night; CPU per run unchanged (231.6 / 231.1 s) | gamedb:batch/2026-10-18-mesa-407-lut | **on by default** since Mesa ps3.408; not re-measured on the first-person demo used since |
 | 0033, [QuakeSpasm](../gamedb/games/quakespasm/) | 91.0 / 90.8 against 90.9 / 91.0, CPU 107.0 -> 102.5 s (about -3%) | gamedb:batch/2026-10-18-mesa-407-switches | neutral in fps |
-| 0034 `NV30_FENCE_BO_POOL=16` | [ClassiCube](../gamedb/games/classicube/) 48.4 both ways, CPU 83.3 / 82.6 s | gamedb:batch/2026-10-18-mesa-407-switches | neutral, stays off |
+| 0034 `NV30_FENCE_BO_POOL=16` | [ClassiCube](../gamedb/games/classicube/) 48.4 both ways, CPU 83.3 / 82.6 s | gamedb:batch/2026-10-18-mesa-407-switches | neutral on fps; on by default on the PS3 since Mesa 0077 (kernel time about -1 ms a frame on BananaBread) |
 | 0035 `NV30_QUERY_WAIT=200` | BananaBread 45.6 against 25.0 in one run; the interleaved repeat 23.0 / 33.4 against 26.0 / 37.9, CPU lower with it (96-197 against 151-232 s) | gamedb:batch/2026-10-18-mesa-416-hot-spots, gamedb:batch/2026-10-18-query-wait-repeat | no fps gain, stays off; the single run was lucky |
 | 0036 `NV30_STAGING_POOL=8` | ClassiCube `chunks1` 50.9 both ways, CPU 104.4 -> 100.7 s (-4%) | gamedb:batch/2026-10-18-mesa-416-hot-spots | neutral in fps, stays off |
 | ps3rsx `shadow_fast` | ClassiCube 46.11 / 46.11, BananaBread 39.15 / 39.7, X-Moto 158.4 / 159.0 (x2 each, off / on) | gamedb:batch/2026-10-19-ssdroot2-shadow-fast | no gain resolved, stays off |
