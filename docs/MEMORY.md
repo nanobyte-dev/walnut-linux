@@ -9,10 +9,10 @@ for memory (0037, copies of VRAM buffers; 0038, texture compression at upload). 
 change what a game or the driver keeps in memory. The kernel's own share is in
 [KERNEL-MEMORY.md](KERNEL-MEMORY.md).
 
-Last updated: 2026-10-20.
+Last updated: 2026-12-12.
 
 This is where each suite game's memory goes on the PS3, what we found in the games' code and in
-Mesa, and what each memory change measured. The state on 2026-10-19: the [Yamagi Quake II](../gamedb/games/yquake2/) table cut
+Mesa, and what each memory change measured. The state: the [Yamagi Quake II](../gamedb/games/yquake2/) table cut
 is the default, and three memory fixes won their same-boot A/B in batch 17 ([ioquake3](../gamedb/engines/ioquake3/)'s SNORM
 colours, Mesa 0037's copy limit, BananaBread's short normals:
 [byte-normals](../gamedb/engines/cube2/investigations/2026-10-18-byte-normals.md)), though only the
@@ -279,8 +279,8 @@ freeze" to be a map reload's last frame that report.py counted as play (fixed: [
 ## nouveau's system memory copies of VRAM buffers (Mesa 0037)
 
 From the source we build (build/work/mesa, src/gallium/drivers/nouveau/nouveau_buffer.c,
-nouveau_context.h, nv30/). Mesa 0037 adds switches that limit the copies; it is in every Mesa since
-.442~dev (the PS3 runs .476), all off by default, and batch 17 measured them.
+nouveau_context.h, nv30/). Mesa 0037 adds switches that limit the copies; it is in every Walnut Mesa, all
+off by default, and batch 17 measured them.
 
 ### How the copies work
 
@@ -360,8 +360,8 @@ in game.log).
 PLAN 2.4. Most games upload plain RGB(A)8 textures, which the RSX stores at 4 bytes a texel (RGB as
 X8R8G8B8). VRAM is also our swap tier, so every MB of textures not kept is memory. DXT1 takes an
 eighth of that, DXT5 a quarter, and libspeq (Mesa 0011/0032) already compresses on the SPEs, RGB
-sources included (1024x1024 in about 1 ms on 4 SPEs). Mesa 0038 is in Mesa .466~dev and .476 (on
-the PS3) and off by default; its first A/B ([BananaBread](../gamedb/games/bananabread/), [SuperTuxKart](../gamedb/games/supertuxkart/) lean, [OpenArena](../gamedb/games/openarena/) gl2min) is
+sources included (1024x1024 in about 1 ms on 4 SPEs). Mesa 0038 is in Walnut's Mesa and off by
+default; its first A/B ([BananaBread](../gamedb/games/bananabread/), [SuperTuxKart](../gamedb/games/supertuxkart/) lean, [OpenArena](../gamedb/games/openarena/) gl2min) is
 [below](#measured-on-the-ps3-batch-ssdroot2-p2).
 
 ### What it does
@@ -589,13 +589,13 @@ change for another day, not a switch.
 
 ## Packages
 
-The driver and tool side; nothing here is in stable; the versions were development builds installed on the PS3
-(checked in the `versions` file of the 2026-10-18 batch ssd1 runs, kernel .472).
+The driver and tool side, in Walnut's packages (the numbers behind them were measured on development
+builds installed on the PS3):
 
-| Package | Version | Memory change in it |
-|---|---|---|
-| ps3-gpu-tools | 0.476 (malloctrim since 0.403) | `/usr/lib/ps3/lib/ps3-malloctrim.so`; `gl-forcedxt` since 0.476 |
-| Mesa | 26.2.4-1+ps3.476 | 0037 (since .442~dev), 0038 and 0039 (since .466~dev), all off by default |
+| Package | Memory change in it |
+|---|---|
+| ps3-gpu-tools | `/usr/lib/ps3/lib/ps3-malloctrim.so` (since 0.403); `gl-forcedxt` (since 0.476) |
+| Mesa | 0037 (copy limits), 0038 (texture compression at upload) and 0039 (nv30's shader cache), all off by default |
 
 The game packages' memory changes (luanti 0007, yamagi-quake2 0002, [ioquake3](../gamedb/engines/ioquake3/) 0027-0029, cube2 0011) are
 in their investigations, linked above, with the versions that carry them.
@@ -614,17 +614,4 @@ plugin, renderergl2's `r_keepImages`, [BananaBread](../gamedb/games/bananabread/
 mod, whose memory lines are parsed wrongly (its `vmrss`, `rssanon`, `rssfile` and `vmswap` never
 come out; still so in the runs of 2026-10-18).
 
-## History
-
-- 2026-10-18 06:47 (row 57): Yamagi's small table measured (-70 MB, stalls 22.6 -> 0.05 s), later
-  made the default; [Luanti](../gamedb/games/luanti/) `trim16` rejected for its extra stalls.
-- 2026-10-18 morning (row 61): the malloc presets on [BananaBread](../gamedb/games/bananabread/) and [OpenArena](../gamedb/games/openarena/) read as noise, so no
-  preset became a default.
-- 2026-10-18: report.py stopped counting a reload's last frame as play (commit 3634dcc), which
-  turned OpenArena opengl2's "16 s gameplay freeze" into a load-time frame.
-- 2026-10-18 evening (batch 17, commit 3939a48): [ioquake3](../gamedb/engines/ioquake3/) 0027, Mesa 0037's switches and cube2 0011
-  measured; 0027 already the default, the other two still off by default.
-- 2026-10-19 (batch ssdroot2 P2): Mesa 0038 `opaque` measured on three games: BananaBread -42 MB of
-  VRAM, no fps change; [SuperTuxKart](../gamedb/games/supertuxkart/) and OpenArena 0 textures forced.
-
-Older versions and the dated history: [archive/MEMORY.md](archive/MEMORY.md).
+Older versions and the dated history (the former History section is at the end of the archived original): [archive/MEMORY.md](archive/MEMORY.md).

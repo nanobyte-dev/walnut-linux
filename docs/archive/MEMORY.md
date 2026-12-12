@@ -718,3 +718,19 @@ seen it).
 - **OpenArena opengl2**: r_keepImages for renderergl2 (0025 is opengl1's): every pass and map
   change reloads, decodes and mipmaps every texture; and the shader script parsing (COM_ParseExt
   2.8% of a profile) at every load.
+
+## History of the reference page
+
+Moved here unchanged from docs/MEMORY.md, which now describes the current state only.
+
+- 2026-10-18 06:47 (row 57): Yamagi's small table measured (-70 MB, stalls 22.6 -> 0.05 s), later
+  made the default; [Luanti](../gamedb/games/luanti/) `trim16` rejected for its extra stalls.
+- 2026-10-18 morning (row 61): the malloc presets on [BananaBread](../gamedb/games/bananabread/) and [OpenArena](../gamedb/games/openarena/) read as noise, so no
+  preset became a default.
+- 2026-10-18: report.py stopped counting a reload's last frame as play (commit 3634dcc), which
+  turned OpenArena opengl2's "16 s gameplay freeze" into a load-time frame.
+- 2026-10-18 evening (batch 17, commit 3939a48): [ioquake3](../gamedb/engines/ioquake3/) 0027, Mesa 0037's switches and cube2 0011
+  measured; 0027 already the default, the other two still off by default.
+- 2026-10-19 (batch ssdroot2 P2): Mesa 0038 `opaque` measured on three games: BananaBread -42 MB of
+  VRAM, no fps change; [SuperTuxKart](../gamedb/games/supertuxkart/) and OpenArena 0 textures forced.
+
