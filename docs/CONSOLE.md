@@ -2,7 +2,7 @@
 
 This page describes the one PS3 we use: its model, firmware, disk and the tools around it. It also covers how a test session runs, what goes wrong in practice, which backups we hold and how we would recover. Read it before a session that touches the PS3. The hard safety rules are in [RULES.md](RULES.md#ps3-safety) and stay the authority; this page summarizes them and never loosens them.
 
-Related pages: [THERMAL.md](THERMAL.md) for temperatures and the fan, [GAMEOS-HDD.md](GAMEOS-HDD.md) for the internal disk, [TESTS.md](TESTS.md) for what is scheduled, [research/FLASH-SYSCON.md](research/FLASH-SYSCON.md) for what writing flash or SYSCON would unlock. Terms are in the [glossary](README.md#glossary).
+Related pages: [THERMAL.md](THERMAL.md) for temperatures and the fan, [GAMEOS-HDD.md](GAMEOS-HDD.md) for the internal disk, [TESTS.md](TESTS.md) for what is scheduled, [research/FLASH-SYSCON.md](research/FLASH-SYSCON.md) for what writing flash or SYSCON would unlock. Terms are in the [glossary](GLOSSARY.md).
 
 ## The console
 

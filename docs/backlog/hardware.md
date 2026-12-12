@@ -6,7 +6,7 @@ fan policy through the System Manager is the one SYSCON-side setting the user al
 This console's hardware, the backups we hold and the recovery state are in
 [CONSOLE.md](../CONSOLE.md); the research on flash and SYSCON in
 [research/FLASH-SYSCON.md](../research/FLASH-SYSCON.md). Items are in rank order; the rank is the
-one in [the ranked list](README.md). Terms: [glossary](../README.md#glossary).
+one in [the ranked list](README.md). Terms: [glossary](../GLOSSARY.md).
 
 ### XMB-side backups
 

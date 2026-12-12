@@ -4,7 +4,7 @@ A game's own backlog lives in GameDB, in `gamedb/games/<id>/todo.toml` (an engin
 `gamedb/engines/<e>/todo.toml`): its repeats and benchmarks, its package and engine fixes, what to
 research, its place in the played-session queue. Each item says where it came from (`source`: a
 PLAN item, a rank of [the ranked list](README.md), a TESTS.md table). What stays here is the work
-the games found that isn't any one game's. Terms: [glossary](../README.md#glossary).
+the games found that isn't any one game's. Terms: [glossary](../GLOSSARY.md).
 
 Effort: S = a day or less, M = days, L = weeks.
 

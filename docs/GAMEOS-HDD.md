@@ -8,7 +8,7 @@ file's blocks (local/0045) is built and in the series but not booted yet; its PS
 ["On the PS3"](#on-the-ps3). The other route, a Linux region carved out of the disk by a reformat,
 was researched and not taken: [research/HDD-REGION.md](research/HDD-REGION.md).
 
-Terms like lv1, OtherOS++, Petitboot, webMAN and dev_hdd0 are in the [glossary](README.md#glossary).
+Terms like lv1, OtherOS++, Petitboot, webMAN and dev_hdd0 are in the [glossary](GLOSSARY.md).
 
 ## The disks Linux sees
 

@@ -15,7 +15,7 @@ staging pool (0036) measured neutral and stay off; ps3rsx's `shadow_fast` showed
 0042 neutral (both dropped from the series on 2026-10-31, with their switches), 0044 +10% on [SuperTuxKart](../gamedb/games/supertuxkart/) at n=5 (a candidate default) and neutral elsewhere. 0043 as built there wedged the RSX
 on its first run (graph exception 0x106: [below](#snorm8-attributes-in-the-vertex-program-mesa-0043));
 the fixed 0043 is in Mesa 26.2.4-1+ps3.570~dev (`build/debs/hotpaths3b/mesa`), not yet run. How the profiles are taken is in
-[PROFILING.md](PROFILING.md); nv30, ps3rsx and the other terms are in the [glossary](README.md#glossary).
+[PROFILING.md](PROFILING.md); nv30, ps3rsx and the other terms are in the [glossary](GLOSSARY.md).
 
 ## Method
 

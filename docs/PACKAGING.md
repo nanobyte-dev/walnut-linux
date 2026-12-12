@@ -2,7 +2,7 @@
 
 This is how our software becomes Debian packages, how those packages reach the PS3, and the rules that keep that safe. Everything we ship is a `.deb` built from a source package, served from walnut.nanobyte.dev's apt repository (published by GitHub Actions; licensed data from this PC to a password-protected suite), and installed on the console with apt. The base system, the compilers and the build images are described first, then the package kinds, the repository, deploys, kernels and the boot splash.
 
-For terms see the [glossary](README.md#glossary). The 2026-10-18 release plan for the retired LAN repository is archived in [archive/RELEASE-CANDIDATES-2026-10-19.md](archive/RELEASE-CANDIDATES-2026-10-19.md); a fresh image against the live system is in [IMAGE-DIFF.md](IMAGE-DIFF.md).
+For terms see the [glossary](GLOSSARY.md). The 2026-10-18 release plan for the retired LAN repository is archived in [archive/RELEASE-CANDIDATES-2026-10-19.md](archive/RELEASE-CANDIDATES-2026-10-19.md); a fresh image against the live system is in [IMAGE-DIFF.md](IMAGE-DIFF.md).
 
 ## Base and toolchain
 

@@ -2,7 +2,7 @@
 
 The PS3's Cell chip has six SPEs (synergistic processing elements, the small vector cores, also called SPUs) that Linux can use. The kernel reserves one of them for the VRAM swap (ps3rsx seals its pages there, [DRIVER.md](DRIVER.md) "VRAM swap"), so libspeq sees five. We run three things on those five, all through one userspace library, libspeq: the DXT1/DXT5 texture encoder behind Mesa, fluidsynth's voice DSP, and an optional skinning path for [BananaBread](../gamedb/games/bananabread/). The texture encoder and the synth are in use and measured; skinning is selectable and gives no gain. This page covers the runtime, those users with their switches, the measurements, and how to run the tests. Sound is in [SPU-AUDIO.md](SPU-AUDIO.md), the survey of what else could move is in [research/SPU-OFFLOAD.md](research/SPU-OFFLOAD.md), unbuilt work is in [backlog/spu.md](backlog/spu.md).
 
-Terms (SPE/SPU, PPE, XDR, VRAM, libspeq, DXT1/DXT5) are in the [glossary](README.md#glossary).
+Terms (SPE/SPU, PPE, XDR, VRAM, libspeq, DXT1/DXT5) are in the [glossary](GLOSSARY.md).
 
 ## What libspeq is
 

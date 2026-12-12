@@ -7,7 +7,7 @@ and have columns in report.py, in the style of `STALLS=1` ([STALLS.md](STALLS.md
 to run them and read them, what the start-up profiles of batch 17 found (the disk is the biggest item
 in every load; CPU items are 1-3 s per game), and what the shader caches do on nv30. The graphics
 stack's hot paths across the games, read from these profiles, are in [HOTPATHS.md](HOTPATHS.md). Terms such as PPE, GART, nv30 and
-warm-up are in the [glossary](README.md#glossary).
+warm-up are in the [glossary](GLOSSARY.md).
 
 **Profiled runs are for profiles, not for fps.** perf adds work to every sample (see
 [Overhead](#overhead)), and a memory snapshot holds the game's mmap lock while the kernel walks its

@@ -4,7 +4,7 @@ The memory cuts not made yet, the kernel memory options, the VRAM swap's reserve
 compression. RAM (about 217 MB for Linux) is still the limit for the heavy games, and VRAM counts
 as memory here because the VRAM swap (ps3vswap) keeps swapped pages in the VRAM games don't use.
 Items are in rank order; the rank is the one in [the ranked list](README.md). Terms:
-[glossary](../README.md#glossary).
+[glossary](../GLOSSARY.md).
 
 Effort: S = a day or less, M = days, L = weeks. "PS3" means a run with nobody at the console,
 "user" the user at the console or TV.

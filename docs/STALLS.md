@@ -7,7 +7,7 @@ what we learned with it (the big one: a kernel bug that lost the timer interrupt
 thread, fixed by `local/0009`), the game prefetch we tried against disk stalls, and the
 interference detector that throws out runs someone disturbed. Profiles of where the CPU goes are in
 [PROFILING.md](PROFILING.md); per-game numbers in [games/README.md](games/README.md). Terms such as
-PPE, decrementer, steady fps and 1% low are in the [glossary](README.md#glossary).
+PPE, decrementer, steady fps and 1% low are in the [glossary](GLOSSARY.md).
 
 ## Counting stalls: report.py
 

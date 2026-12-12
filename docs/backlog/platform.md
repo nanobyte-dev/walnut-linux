@@ -5,7 +5,7 @@ paths at the TV, the desktop, input, network, display, the dev loop, and, last, 
 How the desktop and game mode work today is in [DESKTOP.md](../DESKTOP.md), the SSD image in
 [GAMEOS-HDD.md](../GAMEOS-HDD.md), the packages and releases in [PACKAGING.md](../PACKAGING.md) and
 [the archived release plan](../archive/RELEASE-CANDIDATES-2026-10-19.md). Items are in rank order; the rank is the one in
-[the ranked list](README.md). Terms: [glossary](../README.md#glossary).
+[the ranked list](README.md). Terms: [glossary](../GLOSSARY.md).
 
 Effort: S = a day or less, M = days, L = weeks. "User" means the user at the console or TV.
 

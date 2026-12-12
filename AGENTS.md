@@ -5,9 +5,10 @@ people and agents alike, are in [docs/RULES.md](docs/RULES.md): read them before
 and the PS3 safety section before you touch a console. What follows adds only what is specific to
 agents.
 
-Start with [docs/README.md](docs/README.md): it indexes the docs and has a glossary of the terms used
-everywhere (RSX, lv1, SYSCON, `+ps3.N`, same-boot A/B). [docs/LAYOUT.md](docs/LAYOUT.md) shows where
-things live and how to build. Then read the doc for the area you work on.
+Start with [docs/README.md](docs/README.md): it indexes the docs and says how they are written;
+[docs/GLOSSARY.md](docs/GLOSSARY.md) explains the terms used everywhere (RSX, lv1, SYSCON, `+ps3.N`,
+same-boot A/B). [docs/LAYOUT.md](docs/LAYOUT.md) shows where things live and how to build. Then read
+the doc for the area you work on.
 
 Claude Code runs `tools/hooks/agent-guard.py` before each shell command (see `.claude/settings.json`); it
 refuses some of the commands below. It is a backstop, not the rule: other agents have no such hook, and

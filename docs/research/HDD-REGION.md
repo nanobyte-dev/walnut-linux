@@ -11,7 +11,7 @@ Why the SSD at all: it measured 100 MB/s sequential and 0.1 ms median random 4K 
 USB root disk's 27.8 MB/s and 20 ms. How to read the tags: **[fact]** lines carry a source (list at
 the end), **[inference]** is our reasoning and needs checking, **[unverified]** came from search
 snippets or forum posts we couldn't open (psx-place blocks scripts and its Wayback captures are
-challenge pages). Terms: [glossary](../README.md#glossary).
+challenge pages). Terms: [glossary](../GLOSSARY.md).
 
 ## Short answer
 

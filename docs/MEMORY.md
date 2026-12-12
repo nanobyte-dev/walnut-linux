@@ -173,7 +173,7 @@ fragmentation, traded against lock contention between a game's threads
 The MB are from the 2026-10-18 batch: upper bounds where the free memory's residency isn't known
 page by page ("pages in free chunks" counts whole pages inside free chunks of 8 KiB and more, from
 malloc_info's size lists, plus the top chunks). Effort: env = no rebuild, pkg = our package
-rebuilt. Results are benchmark batches ([glossary](README.md#glossary)). Luanti's arena and settings variants are in its
+rebuilt. Results are benchmark batches ([glossary](GLOSSARY.md)). Luanti's arena and settings variants are in its
 investigation.
 
 | # | Game | Cut | Saves (MB) | Effort | Result | Risk |

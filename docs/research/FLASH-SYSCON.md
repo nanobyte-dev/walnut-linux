@@ -2,7 +2,7 @@
 
 This is research only. Nothing in it was tried on the console, and it changes none of the rules in [RULES.md](../RULES.md#ps3-safety) (no SYSCON writes, no flash patches beyond the OtherOS++ install, hardware mods only on request). The question was whether writing flash, the SYSCON or the hypervisor would unlock more for us, what is safe, and how we would get back if it went wrong. It is input for a decision by the maintainer.
 
-Facts about this console (model, firmware, where things live on a NOR Slim, our backups, the recovery state and the pre-flight checklist) are in [CONSOLE.md](../CONSOLE.md). Terms are in the [glossary](../README.md#glossary). Unported ideas from here are in [backlog/hardware.md](../backlog/hardware.md).
+Facts about this console (model, firmware, where things live on a NOR Slim, our backups, the recovery state and the pre-flight checklist) are in [CONSOLE.md](../CONSOLE.md). Terms are in the [glossary](../GLOSSARY.md). Unported ideas from here are in [backlog/hardware.md](../backlog/hardware.md).
 
 How to read it: **[fact]** lines carry a source (see [Sources](#sources)). **[inference]** lines are my reasoning from those facts and need checking before anyone acts on them. **[unverified]** marks claims found only in search snippets or forum posts. psdevwiki and psx-place block scripted fetches, so the psdevwiki pages were read from Wayback Machine snapshots (2025); xai_plugin and PS3MFW were read from their GitHub source.
 

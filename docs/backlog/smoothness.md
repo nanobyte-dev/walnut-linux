@@ -4,7 +4,7 @@ What is left to try for smoothness: the disk behind every load, the gap between 
 how players play, long sessions, and the tools that tell a stall's cause. The stalls inside
 gameplay are mostly gone (the heavy games at 0.3-2.9 s of gameplay stalls in batch 17 and ssd1,
 gamedb:batch/2026-10-18-batch17, gamedb:batch/2026-10-18-ssd1); what remains is loads, the first minute of play, and memory. Items are in rank order; the
-rank is the one in [the ranked list](README.md). Terms: [glossary](../README.md#glossary).
+rank is the one in [the ranked list](README.md). Terms: [glossary](../GLOSSARY.md).
 
 Effort: S = a day or less, M = days, L = weeks. "PS3" means a run with nobody at the console (the
 measurement protocol), "user" means the user at the console or TV.
@@ -294,7 +294,7 @@ Rank 48. Small fixes and checks that make the numbers trustworthy.
   buffers of other sizes (ETR's growth) don't show. Listing the largest instead is a small change in
   `file_usage` (`packages/walnut/drivers/ps3rsx/src/mem.c`).
 - **A run stopped at its time limit is marked invalid by the harness itself.** In batch.sh's example
-  plan on 2026-12-12 ([TESTS.md](../TESTS.md) History), SuperTuxKart's smoke started its 180 s profile
+  plan on 2026-12-12 ([the test log](../log/tests/2026-12.md)), SuperTuxKart's smoke started its 180 s profile
   race, but the game never quit at its end, so it was killed at the 360 s smoke limit (`ended=killed`).
   The harness then switched to the bench console (tty8), and `ps3-intfwatch`, still watching, counted
   its own switch as interference: `!! INTERFERENCE: VT switch 1->8 at 362 s. THIS RUN IS INVALID`. The

@@ -4,7 +4,7 @@ SPU work not done yet. What runs on the SPEs today (libspeq's DXT1/DXT5 encoders
 DSP on the shared 2-SPE deadline pool, [BananaBread](../../gamedb/games/bananabread/)'s optional skinning) is in [SPU.md](../SPU.md)
 and [SPU-AUDIO.md](../SPU-AUDIO.md). The 7th SPE is on by default ([SPU.md](../SPU.md#the-7th-spe)). What is left:
 the audio libraries, and the work that waits on probe E16. Items are in rank order; the rank is the one in [the ranked list](README.md).
-Terms: [glossary](../README.md#glossary).
+Terms: [glossary](../GLOSSARY.md).
 
 Two items are one game's each and live in its GameDB backlog (`gamedb/games/<id>/todo.toml`): why
 [dsda-doom](../../gamedb/games/dsda-doom/)'s music still chops with fluidsynth's voices on the SPEs (rank 10; [OpenTTD](../../gamedb/games/openttd/)'s MIDI shares the

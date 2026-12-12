@@ -2,7 +2,7 @@
 
 This is what we measured about the RSX (the PS3's NV47-class GPU) from Linux on the CECH-20xx under our 6.12 kernel: what the GPU context that ps3fb allocates can do, how to fence and copy, and which commands wedge the chip. The probes ran between 2026-10-14 and 2026-10-17 (the Mesa sections at the end are from 10-17); everything here was measured unless it says otherwise. The raw experiments used `packages/walnut/tools/ps3-gpu-tools/src/rsx-probe.c` and the probe modules in `packages/walnut/drivers/ps3rsx/probes/`.
 
-The facts are the reasons behind the driver's design. How the driver is built from them is in [DRIVER.md](DRIVER.md); the method-by-method audit of what Mesa sends is in [MESA-METHODS.md](MESA-METHODS.md); the FIFO words of the first triangle and textured quad are in [RSX-PROGRAMS.md](RSX-PROGRAMS.md). Terms such as lv1, FIFO, GART, M2MF and XDR are in the [glossary](README.md#glossary).
+The facts are the reasons behind the driver's design. How the driver is built from them is in [DRIVER.md](DRIVER.md); the method-by-method audit of what Mesa sends is in [MESA-METHODS.md](MESA-METHODS.md); the FIFO words of the first triangle and textured quad are in [RSX-PROGRAMS.md](RSX-PROGRAMS.md). Terms such as lv1, FIFO, GART, M2MF and XDR are in the [glossary](GLOSSARY.md).
 
 ## Experiments at a glance
 

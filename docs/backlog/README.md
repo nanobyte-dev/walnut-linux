@@ -16,7 +16,7 @@ console with nobody at it (the measurement protocol), **user** = the user at the
 (reboots, listening, the controller, decisions), **host** = the PC only. A **wedge** (a graph
 exception that stops the RSX until a console reboot) is the risk named most often in the area
 files. "PLAN" is the stage item number in PLAN.md, "Was" the number the item had in the old
-IDEAS.md. Terms: [glossary](../README.md#glossary).
+IDEAS.md. Terms: [glossary](../GLOSSARY.md).
 
 Area files: [smoothness.md](smoothness.md) (stalls, loads, the disk, tools), [memory.md](memory.md)
 (RAM, VRAM, compression), [graphics.md](graphics.md) (Mesa nv30, ps3rsx, the RSX),

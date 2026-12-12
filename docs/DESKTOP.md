@@ -2,7 +2,7 @@
 
 The PS3 boots straight into an Openbox desktop (tint2 panel, PCManFM for the desktop icons and files) running on the RSX. While a game runs, game mode gets the rest of the desktop out of the way so the game has the memory, and puts everything back when the game ends. The desktop has run on the PS3 since 2026-10-14. Game mode's menu path and its wallpaper and services handling have run there too, but its automatic start, the escape keys and the return time have never been seen at the TV (see "What has run on the PS3"). Game mode has also never been benchmarked: every bench number in these docs was taken with the desktop stopped.
 
-The package layout is in [PACKAGING.md](PACKAGING.md), the measured memory budget in [MEMORY.md](MEMORY.md), the stall recorder in [STALLS.md](STALLS.md). Terms are in the [glossary](README.md#glossary).
+The package layout is in [PACKAGING.md](PACKAGING.md), the measured memory budget in [MEMORY.md](MEMORY.md), the stall recorder in [STALLS.md](STALLS.md). Terms are in the [glossary](GLOSSARY.md).
 
 ## The rules game mode follows
 

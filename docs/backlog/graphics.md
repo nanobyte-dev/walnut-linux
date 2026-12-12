@@ -4,7 +4,7 @@ Graphics work not done yet: a validator gap, the game-side batching still to do,
 submission path, the GPU features nobody uses (tiling, Z-cull, vertex texture fetch, ARL,
 instancing), and the RSX probes that never ran. The measured state of the driver is in
 [DRIVER.md](../DRIVER.md), [RSX.md](../RSX.md) and [HOTPATHS.md](../HOTPATHS.md). Items are in rank
-order; the rank is the one in [the ranked list](README.md). Terms: [glossary](../README.md#glossary).
+order; the rank is the one in [the ranked list](README.md). Terms: [glossary](../GLOSSARY.md).
 
 Effort: S = a day or less, M = days, L = weeks. A **wedge** is a graph exception that stops the RSX
 until a console reboot (a trip through the XMB), so risky GPU tests go last in a session.

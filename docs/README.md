@@ -5,7 +5,28 @@ top level, research (read or reasoned, not measured on our console) in `research
 in `backlog/`, games in `games/`, and the superseded originals in `archive/`. Start with
 [PLAN.md](PLAN.md) for where things stand, then [games/README.md](games/README.md) for how each
 game plays. The project's rules, safety rules first, are in [RULES.md](RULES.md); the repo
-layout and the build commands are in [LAYOUT.md](LAYOUT.md).
+layout and the build commands are in [LAYOUT.md](LAYOUT.md). The words and IDs used everywhere are
+in the [glossary](GLOSSARY.md).
+
+## How these docs are written
+
+These rules hold for every page outside `archive/` and `log/`, which are history and stay as they
+were written. When you change a page, bring the part you touch up to them.
+
+- **A reference page says how things are now.** When something changes, rewrite the passage to
+  the new state instead of adding a dated note under it. Anything dated (a test that ran, a
+  decision on a given day, what a measurement showed then) goes to the log: the test history in
+  `log/tests/`, a game's story in its GameDB bundle's `investigations/`, and the reasons for a
+  change in its commit message.
+- **Full sentences**, not notes or shorthand. A reader new to the project should not have to
+  guess what a fragment means.
+- **Every ID is explained** where it first appears on a page, or is in the
+  [glossary](GLOSSARY.md): a patch number (local/0009), a plan item (PLAN 2.6), a decision (D3),
+  a batch name. When you add a term that more than one page uses, add it to the glossary too.
+- **Short table cells.** No cell over about 300 characters; longer text becomes a paragraph or a
+  list under the table.
+- **Commands in code blocks**, complete enough to copy and run.
+- **"The maintainer"** is the person who runs the project. "The user" means whoever uses Walnut.
 
 ## The rules, the plan and the test log
 
@@ -13,8 +34,10 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 |---|---|
 | [RULES.md](RULES.md) | The rules everyone follows, each with its reason: PS3 safety, measuring, packaging, design, commits and the repository |
 | [AGENTS.md](../AGENTS.md) | What an AI agent working here follows on top of RULES.md: git, the shell, the PS3, security review |
-| [PLAN.md](PLAN.md) | The goal, where we are, the user's open decisions (D1-D14) and the five stages of work with their item numbers |
-| [TESTS.md](TESTS.md) | The PS3 test queue and the log of every batch that ran, with its results commit |
+| [PLAN.md](PLAN.md) | The goal, where we are, the maintainer's open decisions (D1-D14) and the five stages of work with their item numbers |
+| [TESTS.md](TESTS.md) | The queue of PS3 tests still to run, and what each needs |
+| [log/](log/README.md) | The test log: every batch that ran on the PS3, one file per month, with its verdict and results commit |
+| [GLOSSARY.md](GLOSSARY.md) | The terms and IDs used across the docs |
 | [AB-TESTING.md](AB-TESTING.md) | How to A/B a driver or Mesa change on the PS3: the two arms, the same-boot A B B A batch, reading abba-report.py's verdict, what counts as a regression |
 | [VALIDATION.md](VALIDATION.md) | The stability patches: the fix ladder (each fix one rung at a time, the tests at every rung; host, then the PS3's Mesa and kernel sessions) and the safety steps of every session |
 
@@ -38,7 +61,7 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [THERMAL.md](THERMAL.md) | Temperatures through the System Manager, the fan policy driver, the PS3 checks still to run |
 | [DESKTOP.md](DESKTOP.md) | The Openbox desktop and game mode |
 | [GAMEOS-HDD.md](GAMEOS-HDD.md) | GameOS's disk read-only from Linux, the SSD disk image (Phase A and B), the kernel write guard (local/0045) |
-| [OTHEROS-PATCHES.md](OTHEROS-PATCHES.md) | Survey of PS3 kernel patches outside our tree: what we carry, what we ported, the user's decisions |
+| [OTHEROS-PATCHES.md](OTHEROS-PATCHES.md) | Survey of PS3 kernel patches outside our tree: what we carry, what we ported, the maintainer's decisions |
 | [PACKAGING.md](PACKAGING.md) | The base system and toolchain, how our software becomes Debian packages, the apt repository, deploys |
 | [GAMEDB.md](GAMEDB.md) | Walnut Games: the games database (walnut.nanobyte.dev/gamedb/) and the launcher app, how games are tested, scored and given medals |
 | [PACKAGING.md#game-data](PACKAGING.md#game-data) | Game data import: `walnut-data import`, the app's "Add game files...", the helper and its manifest (the app side in [GAMEDB.md](GAMEDB.md), the `[data_setup]` keys in [gamedb/README.md](../gamedb/README.md)) |
@@ -92,8 +115,8 @@ layout and the build commands are in [LAYOUT.md](LAYOUT.md).
 | [research/HDD-REGION.md](research/HDD-REGION.md) | A reformatted Linux region on the internal disk: researched, not taken |
 | [research/EMULATORS.md](research/EMULATORS.md) | MAME, RetroArch cores and standalone emulators on ppc64 (2026-10-19); parked behind games new on the PS3 |
 | [research/DARLING-PPC.md](research/DARLING-PPC.md) | A PowerPC port of Darling for Mac OS X games (2026-10-19): not worth it, the game-facing frameworks are stubs even on x86 |
-| [research/CLASSIC-MACOS.md](research/CLASSIC-MACOS.md) | SheepShaver's native PowerPC mode and Basilisk II on the PS3 (2026-10-19); waits for the user's ROM and Mac OS CD |
-| [research/BROWSERS.md](research/BROWSERS.md) | A browser with JavaScript on ppc64 big-endian (2026-10-28): Firefox, Chromium, WebKitGTK (run-time tuning measured: 351 to 241 MB on the PC, a rebuild buys little), WPE, NetSurf with a DOM-relayout prototype (patch in research/netsurf-relayout/), the GameOS browser; the Badwolf shell we package; on the PS3 Debian's WebKitGTK 2.52 aborts on nearly every page (big-endian CompactVariant, WebKit bug 300442) and 2.54 has no big-endian build: the choices wait for the user |
+| [research/CLASSIC-MACOS.md](research/CLASSIC-MACOS.md) | SheepShaver's native PowerPC mode and Basilisk II on the PS3 (2026-10-19); waits for the maintainer's ROM and Mac OS CD |
+| [research/BROWSERS.md](research/BROWSERS.md) | A browser with JavaScript on ppc64 big-endian (2026-10-28): Firefox, Chromium, WebKitGTK (run-time tuning measured: 351 to 241 MB on the PC, a rebuild buys little), WPE, NetSurf with a DOM-relayout prototype (patch in research/netsurf-relayout/), the GameOS browser; the Badwolf shell we package; on the PS3 Debian's WebKitGTK 2.52 aborts on nearly every page (big-endian CompactVariant, WebKit bug 300442) and 2.54 has no big-endian build: the choices wait for the maintainer |
 | [research/gl3-census/G-driver.md](research/gl3-census/G-driver.md) | Part G of the GL 3 census: a driver-level GL 3.x subset in Mesa nv30, its feature table and the verdict (2026-10-19): not now |
 
 The surveys of game candidates are GameDB's, in gamedb/research/; each game they name has a bundle
@@ -136,62 +159,4 @@ file is in `archive/` under its old name, and its first line names its successor
 
 ## Glossary
 
-The console and its firmware
-
-- **GameOS, XMB**: Sony's own operating system and its menu. It stays the default boot OS ([RULES.md](RULES.md#gameos-stays-the-default-boot-os)).
-- **OtherOS++**: the custom-firmware feature that boots a second OS with GameOS-level access to the hardware, including the RSX. We run it on Evilnat 4.92 CFW.
-- **Petitboot**: the boot loader OtherOS++ starts. It reads `kboot.conf` and kexecs our kernel. The OtherOS boot flag, set from the XMB, is the only way into it.
-- **webMAN**: webMAN MOD, a GameOS plugin with a web interface (http://192.0.2.76/), FTP and fan control. Its fan control dies when Linux boots.
-- **lv1**: the PS3's hypervisor. Linux runs as a guest (an **LPAR**, logical partition) and reaches the hardware through lv1 hypercalls.
-- **SYSCON**: the system controller chip (power, fan, thermal sensors). Writes to it are forbidden apart from the fan policy ([RULES.md](RULES.md#fan-policy-from-linux-and-no-other-syscon-writes)).
-- **System Manager**: the lv1 service Linux talks to for power, temperatures and the fan policy (`ps3-sys-manager.c`).
-- **NOR**: the 16 MB NOR flash of our CECH-20xx Slim, which holds the firmware. A dump of it is in `backups/` (private).
-- **dev_hdd0, dev_hdd1**: GameOS's names for its disk regions: dev_hdd0 is the big UFS2 file system (games, saves), dev_hdd1 a 2 GB FAT32 cache.
-- **ps3da, ps3db, ps3dc, ps3dd**: the internal disk's regions as Linux block devices: ps3da the whole disk, ps3db dev_hdd0, ps3dc dev_hdd1, ps3dd an OtherOS region if one is created. Our internal disk is an upgraded SSD.
-
-The processors and memory
-
-- **Cell, PPE, SPE/SPU**: the Cell processor has one PowerPC core (the **PPE**, two hardware threads, in-order) and SPEs, vector cores with 256 KB of local store each. Linux sees 6 SPEs. **SPU** is the SPE's processor; we use the words interchangeably.
-- **XDR**: the 256 MB of main RAM. About 217-222 MB reach Linux.
-- **RSX**: the GPU, an NVIDIA G70/NV47 derivative (GeForce 7 family). **NV47** is the chip id Mesa sees.
-- **VRAM**: the RSX's 256 MB of GDDR3. The PPE writes it at about 124 MB/s and reads it at 10 MB/s, so data comes back only through the GPU's copy engine.
-- **decrementer**: the PowerPC timer interrupt. An idle PPE thread lost its decrementer on the way into `lv1_pause` and could sleep up to 1.4 s (fixed by local/0009, docs/STALLS.md).
-
-The graphics stack
-
-- **ps3rsx**: our DRM kernel driver for the RSX. It registers as "nouveau" so stock Mesa and libdrm work.
-- **nv30**: Mesa's Gallium driver for NV30/NV40-class GPUs, which drives the RSX. We carry patches on it (`packages/patched/graphics/mesa/patches/`).
-- **ps3fb**: the kernel's PS3 framebuffer driver; it owns the console and allocates the GPU context ps3rsx uses.
-- **FIFO, push buffer**: the command stream the CPU writes and the RSX reads.
-- **validator**: the part of ps3rsx that checks every command a client submits, so a client cannot wedge the GPU or reach memory it doesn't own.
-- **wedge, graph exception**: a GPU error that stops the RSX until the console is rebooted.
-- **M2MF**: "memory to memory format", the RSX's copy engine (VRAM to XDR about 600 MB/s, XDR to VRAM about 2 GB/s).
-- **GART**: XDR mapped for the GPU. Ours grows on demand in 1 MiB chunks from **CMA** (the kernel's contiguous memory allocator; `ps3rsx_cma=64M`).
-- **KMS**: kernel mode setting; ps3rsx has a minimal KMS so Xorg's modesetting driver runs on it.
-- **glamor**: Xorg's 2D acceleration through OpenGL.
-- **u_vbuf**: Mesa's helper that converts vertex formats the GPU can't fetch, on the CPU, per draw.
-- **DXT1, DXT5 (S3TC)**: compressed texture formats the RSX samples natively, 4-8x smaller than RGBA8.
-- **vswap, ps3vswap**: our swap device that keeps swapped pages in spare VRAM (up to about 96 MB) with the USB swap partition behind it.
-
-Our software
-
-- **libspeq**: our library for running jobs on the SPEs (DXT encoding, fluidsynth's voice DSP, skinning). docs/SPU.md.
-- **game mode**: what the desktop does while a game runs: the game and X stay resident, the desktop helpers freeze and their memory goes out, everything comes back afterwards. It starts by itself for fullscreen 3D programs. docs/DESKTOP.md.
-- **the kicker**: a stopgap that woke PPE thread 1 every 10 ms (`ps3-kick`, the bench's `WAKER=10`, rows tagged `wkkick10`) so the lost decrementer couldn't stall it. Not needed with local/0009.
-- **interference detector**: `ps3-intfwatch`, which runs beside every bench run and records anything that could disturb it (input, SSH logins, VT switches).
-- **Phase A, Phase B**: the SSD disk-image test drive. Phase A puts game data and the swap spill in an image file on dev_hdd0; Phase B boots the whole system from it. docs/GAMEOS-HDD.md.
-
-Measuring
-
-- **stall**: a frame over 100 ms. "Gameplay stalls" leave out a demo's reload.
-- **steady fps**: the median frame rate over the measured window.
-- **warm-up, window**: every bench run skips the first 60 s after loading (warm-up) and measures at least 120 s after it (the window).
-- **1% low**: 1000 divided by the 99th-percentile frame time, in fps.
-- **same-boot A/B**: a change measured against its off-switch in the same PS3 session. Numbers from different boots are not compared.
-- **fps.csv row N**, **row N**: the benchmark batch with `order = N` in gamedb/benchmarks/batches.toml (its numbers in each game's `benchmark/results/<batch>.toml`; [gamedb/benchmarks/README.md](../gamedb/benchmarks/README.md)); a batch is cited by name as `gamedb:batch/<name>`. Row N of every CSV matrix `make bench-matrix` writes (until 2026-10-26 those CSV files were the records).
-
-Packages and versions
-
-- **stable, testing, licensed**: the suites at walnut.nanobyte.dev. `stable` holds releases (kept forever), `testing` every push's CI build, `licensed` game data we may not redistribute (password-protected, published from the PC). `ps3`, `ps3-dev` and `ps3-licensed` were the retired LAN repository's suites (until 2026-10-26).
-- **`+ps3.N`, `0.N`, `~dev<stamp>`**: version suffixes. A package we patch or repackage gets its original version plus `+ps3.N` (Debian's `<debver>+ps3.N`, or upstream's `<upver>-1+ps3.N`), our own packages `0.N` ([PACKAGING.md](PACKAGING.md#kinds-of-source-packages)); a dev build adds `~dev<stamp>`. "Mesa .476" or "kernel .472" means `+ps3.476`, `+ps3.472`.
-- **local/NNNN**: our kernel patches in `packages/patched/kernel/linux/patches/local/` (for example local/0009, the idle fix).
+The terms and IDs used across these docs are in [GLOSSARY.md](GLOSSARY.md).

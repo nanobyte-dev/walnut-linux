@@ -1,7 +1,7 @@
 # Games on the PS3
 
 These are the games we run on the RSX, at 1920x1080 through Mesa nv30 and our `ps3rsx` driver
-([glossary](../README.md#glossary)), and what holds across them. Everything about one game lives in its
+([glossary](../GLOSSARY.md)), and what holds across them. Everything about one game lives in its
 GameDB bundle ([gamedb/README.md](../../gamedb/README.md)): its packages and patches, its settings, how it
 performs and what was tried in `gamedb/games/<id>/technical.md` (the published games' notes are on the
 site, `https://walnut.nanobyte.dev/gamedb/technical/`), its dated investigations in `investigations/`, its
