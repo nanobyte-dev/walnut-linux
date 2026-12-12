@@ -62,7 +62,7 @@ The menu has Shut down and Reboot entries. The user D-Bus runs under systemd (`d
 NetSurf 3.11 (`netsurf-gtk`, in the image's base layer) is the browser: the default for web links (`ps3-desktop`'s
 `mimeapps.list`) and in the menu. It runs no JavaScript.
 
-Walnut's browser is WebKitGTK. Its shell is packaged: `badwolf` (Badwolf 1.4.0 with
+WebKitGTK is the engine chosen for Walnut's browser (PLAN 4.16). Its shell is packaged: `badwolf` (Badwolf 1.4.0 with
 our patches, `packages/patched/desktop/badwolf/`): tabs, a location bar that also searches, back, forward, reload,
 a start page, downloads, the usual shortcuts, every tab in one web process, hardware acceleration off, JavaScript
 on, "Walnut" in the User-Agent, walnut:// links to the desktop, no GPU in any of its processes (patch 0007). It is
@@ -179,7 +179,7 @@ It is now off by default. The same-boot A/B on the PS3's USB disk (2026-10-18, k
 
 Seen there so far: the menu path (`ps3-game`, which caught the jgmenu freeze), the wallpaper and services getting out of the way, the slow return after [OpenArena](../gamedb/games/openarena/) (about 30 s, which led to the desktop prefetch), real-time audio started from game mode's guard, and the desktop itself, which is the console's everyday session. The shipping ps3-desktop carries the jgmenu fix, `ps3-x-ready` and the escape keys, and none of the escape keys has been tried at the TV.
 
-Not seen on the PS3: the automatic start (`ps3-game-detect`, including F11 and a game started from a terminal), the desktop prefetch's return time, the kicker unit (`ps3-game-kick`; it skips itself on a kernel with `ps3_idle_prep` on), the game prefetch from game mode (the bench's learn runs used the harness's `game-run`), and `gamemode-check.sh`'s numbers. [TESTS.md](TESTS.md) lists "Game mode at the TV" as waiting for the maintainer (PLAN 1.8 to 1.13, 4.2, 4.4). The manual list for that session: [Luanti](../gamedb/games/luanti/) from the menu (sound and game mode), a terminal game with F11, the desktop's return time, Ctrl+Alt+Esc and the PS button hold, Alt+Tab and Win+D.
+Not seen on the PS3: the automatic start (`ps3-game-detect`, including F11 and a game started from a terminal), the desktop prefetch's return time, the kicker unit (`ps3-game-kick`; it skips itself on a kernel with `ps3_idle_prep` on), the game prefetch from game mode (the bench's learn runs used the harness's `game-run`), and `gamemode-check.sh`'s numbers. [TESTS.md](TESTS.md) lists "Game mode at the TV" as waiting for the maintainer (PLAN 1.8 to 1.13, 4.4). The manual list for that session: [Luanti](../gamedb/games/luanti/) from the menu (sound and game mode), a terminal game with F11, the desktop's return time, Ctrl+Alt+Esc and the PS button hold, Alt+Tab and Win+D.
 
 PLAN 2.2 is the benchmark round through game mode (games started from the desktop, as players do, on the same boot as a desktop-stopped baseline). Until it runs, the bench numbers say how builds compare, and not whether a player sees the same fps.
 

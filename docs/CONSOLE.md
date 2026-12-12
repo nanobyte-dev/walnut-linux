@@ -75,6 +75,7 @@ The rules behind this, summarized from [RULES.md](RULES.md#ps3-safety): no perma
 **Gotchas.**
 
 - `perf record -a -g` once hung the PS3. Short supervised runs (`-- sleep 5`) work.
+- `top` and `vmstat` show about 98% hardirq even with X stopped and ps3rsx unloaded. That is an artefact of tick-based CPU accounting on the PS3, not load.
 - Keep netconsole quiet in normal use (loglevel 4), and never use `trace=1` through a GL program.
 - Programs that wait for a key need stdin held open over SSH (`sleep N |`).
 - `pkill -f` inside SSH commands kills the SSH shell itself. Use `pgrep -x`.

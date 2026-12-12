@@ -238,7 +238,7 @@ These two sections were moved here unchanged when the reference page was brought
 
 ## Early performance fixes (2026-10-14)
 
-The first performance round, when Linux had 165 MB of RAM and the root was on NFS. The kernel now gives 217 to 222 MB (the release kernel; [KERNEL-MEMORY.md](KERNEL-MEMORY.md)), the root is on the USB disk, and swap is the VRAM swap in front of the USB swap partition plus zram; the table is kept for the reasons and for what is still true.
+The first performance round, when Linux had 165 MB of RAM and the root was on NFS. The kernel now gives 217 to 222 MB (the release kernel; [KERNEL-MEMORY.md](../KERNEL-MEMORY.md)), the root is on the USB disk, and swap is the VRAM swap in front of the USB swap partition plus zram; the table is kept for the reasons and for what is still true.
 
 | Problem | Effect | Fix |
 |---|---|---|
@@ -253,20 +253,20 @@ Measured after those fixes:
 - Installing the icon theme took 86 s; with 4 KB NFS it had not finished unpacking after 20 minutes.
 - LXQt's start (X up to the desktop window) took 25 s (was 2 to 3 minutes). Idle LXQt: 75 MB available, 90 MB in zram, no swap traffic; lxqt-panel 24 MB, pcmanfm-qt 32 MB, Xorg 21 MB RSS.
 - A CPU-bound shell loop took 11.2 s, 11x slower than on the Ryzen-class dev PC: branchy, interpreted code is where the in-order PPE hurts most. The PPE per thread is closer to a Pentium 4 than a Core 2.
-- The GART reservation went to 16 MB on 2026-10-15 (from 32). Measured with Openbox and [ClassiCube](../gamedb/games/classicube/): 27 MB used while Mesa put vertex buffers in GART and every process and context had 4 x 512 KB push buffers; 9 MB once vertex buffers moved to VRAM and PS3 push buffers shrank (2 x 64 KB per screen, 2 x 256 KB per context). (The GART now grows on demand from CMA.) ClassiCube's occasional stutters then coincided with kswapd/zram activity and NFS major faults.
+- The GART reservation went to 16 MB on 2026-10-15 (from 32). Measured with Openbox and [ClassiCube](../../gamedb/games/classicube/): 27 MB used while Mesa put vertex buffers in GART and every process and context had 4 x 512 KB push buffers; 9 MB once vertex buffers moved to VRAM and PS3 push buffers shrank (2 x 64 KB per screen, 2 x 256 KB per context). (The GART now grows on demand from CMA.) ClassiCube's occasional stutters then coincided with kswapd/zram activity and NFS major faults.
 - Under LXQt on NFS, the PS3 re-read 10 GB in about 30 minutes, and one `apt-get` sat in D state for 20+ minutes on a file page (`filemap_fault`) while other NFS reads worked; only a reboot cleared it. Package work is done with the desktop stopped.
 - `top` and `vmstat` show about 98% hardirq ("hi") even with X stopped and ps3rsx unloaded: an artifact of tick-based CPU accounting on the PS3, not load.
-- Don't run `perf record -a -g`: it hung the PS3 (its `sleep 60` workload blocked in D state about 4 minutes after boot, then userspace and the network stopped, with netconsole printing hung-task warnings). The suspect is system-wide call-graph sampling through the Cell PMU behind lv1. Profiling approaches that work are in [PROFILING.md](PROFILING.md).
+- Don't run `perf record -a -g`: it hung the PS3 (its `sleep 60` workload blocked in D state about 4 minutes after boot, then userspace and the network stopped, with netconsole printing hung-task warnings). The suspect is system-wide call-graph sampling through the Cell PMU behind lv1. Profiling approaches that work are in [PROFILING.md](../PROFILING.md).
 - zram compresses these pages about 5:1 (lzo-rle). The kernel has no PSI (`/proc/pressure`), so `MemAvailable` and `SwapFree` are the signals; a 2 s memory log (`~/mem.log`) is how to tell why SSH stopped answering (it did on the first LXQt run with PulseAudio and blueman running).
 - The `os_area_queue_work_handler: Could not update FLASH ROM` line on netconsole is the kernel wanting to save the RTC offset to flash. Flash writes are compiled out; nothing was written.
 
 Graphics fixes found while bringing the desktop up (2026-10-14):
 
 - Resizing GL windows leaked about 3 window-sized buffers per resize until VRAM ran out; Mesa 0011 makes nv30 surfaces release their texture. Graph exception 0x106 came from a swizzled render target 1 pixel wide, which glamor creates; Mesa 0012 keeps them linear, and the validator rejects them. Checked with a 400-step drag of `xeglgears` in LXQt: no exception, constant memory.
-- The glibc `memcpy` into VRAM mappings hits a `dcbz` trap and runs at 19 MB/s. Antialiased drawing (xclock-style) took glxgears from 58 to about 12 fps for that reason. A store loop for memcpys into VRAM mappings, and counting the alignment faults, are listed in [backlog/platform.md](backlog/platform.md).
+- The glibc `memcpy` into VRAM mappings hits a `dcbz` trap and runs at 19 MB/s. Antialiased drawing (xclock-style) took glxgears from 58 to about 12 fps for that reason. A store loop for memcpys into VRAM mappings, and counting the alignment faults, are listed in [backlog/platform.md](../backlog/platform.md).
 
 ## History
 
 - 2026-10-14: LXQt chosen and brought up (`startx /usr/bin/startlxqt`, no Mesa environment variables) with the root on NFS. Memory was the limit, so it moved to IceWM, then on 2026-10-15 to Openbox after the comparison above. The plan, the LXQt package list and its kernel changes are in the archive.
-- 2026-10-17: the rule "memory comes from game mode, not from trimming the desktop" and the first game mode (PLAN, RULES.md [Memory trims](RULES.md#memory-trims)).
+- 2026-10-17: the rule "memory comes from game mode, not from trimming the desktop" and the first game mode (PLAN, RULES.md [Memory trims](../RULES.md#memory-trims)).
 - 2026-10-18: the menu freeze (0.456), the escape keys (0.458), game prefetch switched off by default (0.474).
