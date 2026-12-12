@@ -6,7 +6,7 @@ suite game (`suite`) or a played, rated session (`session`). Each game is a reci
 bundle (`gamedb/games/<id>/benchmark/recipe.sh`). This page is for anyone who runs the games on the
 PS3, adds a game to the suite or collects a played session.
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-12.
 
 Results go into the benchmark records in gamedb
 ([gamedb/benchmarks/README.md](../../gamedb/benchmarks/README.md)). What the numbers say per game is in

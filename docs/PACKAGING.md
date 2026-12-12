@@ -39,7 +39,7 @@ When the snapshot date is next refreshed (`DEBIAN_SNAPSHOT` in `config.mk`, and 
 
 **Mesa.** Debian's source package of the snapshot's release, rebuilt with our patches (`packages/patched/graphics/mesa/`, version `26.2.4-1+ps3.N`).
 
-**Walnut Linux** is the distribution's name and look. The logo is a stand-in after the maintainer's reference (`packages/walnut/system/ps3-splash/art/make-logos.py`; a better one before any release). The walnut is the kernel's boot logo, there is a Plymouth splash (the logo and a progress bar with the walnut rolling along it, on the desktop's blue), and the wallpapers are the maintainer's photos of the walnut tree (CC BY-NC 4.0). The splash is under "The boot splash" below.
+**Walnut Linux** is the distribution's name and look. The logo is a stand-in after the maintainer's reference (`packages/walnut/system/ps3-splash/art/make-logos.py`; a better one later). The walnut is the kernel's boot logo, there is a Plymouth splash (the logo and a progress bar with the walnut rolling along it, on the desktop's blue), and the wallpapers are the maintainer's photos of the walnut tree (CC BY-NC 4.0). The splash is under "The boot splash" below.
 
 **Build images.** Everything builds in pinned Docker images under `build-containers/`:
 

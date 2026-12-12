@@ -8,7 +8,7 @@ time, and the same tests run at every rung.
   ladder and one for the kernel patches, with their switches and what off shows.
 - It also lists the fixes left out, and why. Read it before you test a stability patch.
 
-Last updated: 2026-11-01.
+Last updated: 2026-12-12.
 
 The method: test without any of the patches, with the minimal test suite. With each fix more tests
 should pass, until all fixes are in and all tests pass. The tests then serve as regression tests.
