@@ -6,27 +6,28 @@ choose an optimisation in the graphics stack.
 
 - The biggest paths: per-draw state work, submissions to ps3rsx, vertex format conversion, buffers.
 - One clear win is on by default: a lookup table for 8-bit vertex attributes (BananaBread +53%).
-- Most other switches measured neutral and stay off; the AltiVec index scan (`NV30_MINMAX_VMX`) gave
-  SuperTuxKart 5 to 10% more fps.
+- Most other switches measured neutral and stay off or were dropped; the AltiVec index scan
+  (`NV30_MINMAX_VMX`) gave SuperTuxKart 5 to 10% more fps. The SNORM8 vertex switch is built and
+  waits for its re-test on the PS3.
 - Also covered: time with interrupts masked (OpenTTD), and how to redo the analysis on the PC.
 
-Last updated: 2026-11-01.
+Last updated: 2026-12-12.
 
-Where the CPU of a frame goes in Mesa nv30, its winsys and ps3rsx. Two rankings: 9 games from the
-same-boot profiling batch of 2026-10-18 (`PERF=1 MEM=1`, Mesa ps3.299, kernel 6.12.111+ps3.178,
-ps3rsx 0.249), and 7 games from the SSD-root batch of 2026-10-19 (Mesa ps3.476, kernel .472, ps3rsx
-0.443: after 0033's table, 0036 and the games' batching patches), [below](#gameplay-profiles-on-the-ssd-root-batch-ssdroot2-p1b).
+Where the CPU of a frame goes in Mesa nv30, its winsys and ps3rsx. Two rankings: nine games from the
+first same-boot profiling batch (`PERF=1 MEM=1`, Mesa ps3.299, kernel 6.12.111+ps3.178, ps3rsx 0.249),
+and seven games from the SSD-root batch ssdroot2 (Mesa ps3.476, kernel .472, ps3rsx 0.443: after
+0033's table, 0036 and the games' batching patches), [below](#gameplay-profiles-on-the-ssd-root-batch-ssdroot2-p1b).
 Of the changes the first one led to, one is a clear win and on by default: Mesa 0033's lookup table
 for 8-bit vertex attributes ([BananaBread](../gamedb/games/bananabread/) (Debian's cube2) +53%). The fence pool (0034), the query wait (0035) and the
 staging pool (0036) measured neutral and stay off; ps3rsx's `shadow_fast` showed no gain in its A/B
-(batch ssdroot2, x2 on three games) and stays off. The second ranking led to Mesa 0041-0044
-([third round](#third-round-submissions-snorm8-attributes-index-scans)): fewer submissions
-(`NV30_FENCE_WORK_KICK`, `NV30_QUERY_KICK`), SNORM8 attributes normalized in the vertex program
-(`NV30_VTX_SNORM8`) and AltiVec index scans (`NV30_MINMAX_VMX`), built in Mesa
-26.2.4-1+ps3.545~dev, off by default. 0041, 0042 and 0044 are measured ([below](#measured-0041-0042-0044)): 0041 and
-0042 neutral (both dropped from the series on 2026-10-31, with their switches), 0044 +10% on [SuperTuxKart](../gamedb/games/supertuxkart/) at n=5 (a candidate default) and neutral elsewhere. 0043 as built there wedged the RSX
+(batch ssdroot2, x2 on three games) and stays off. The second ranking led to a third round
+([below](#third-round-submissions-snorm8-attributes-index-scans)): fewer submissions
+(`NV30_FENCE_WORK_KICK` in 0041, `NV30_QUERY_KICK` in 0042), SNORM8 attributes normalized in the
+vertex program (0043, `NV30_VTX_SNORM8`) and AltiVec index scans (0044, `NV30_MINMAX_VMX`). 0041 and
+0042 measured neutral and are not in the series; 0044 gave +10% on [SuperTuxKart](../gamedb/games/supertuxkart/) at n=5 and
+is neutral elsewhere (a candidate default, off today) ([measured below](#measured-0041-0042-0044)). 0043 as first built wedged the RSX
 on its first run (graph exception 0x106: [below](#snorm8-attributes-in-the-vertex-program-mesa-0043));
-the fixed 0043 is in Mesa 26.2.4-1+ps3.570~dev (`build/debs/hotpaths3b/mesa`), not yet run. How the profiles are taken is in
+the fixed 0043 is in the series and has not been run on the PS3 since. How the profiles are taken is in
 [PROFILING.md](PROFILING.md); nv30, ps3rsx and the other terms are in the [glossary](GLOSSARY.md).
 
 ## Method
@@ -445,7 +446,7 @@ bytes, which u_vbuf converts at every draw even with 0033's table and which make
 memory copies of the VRAM buffers it reads
 ([byte-normals](../gamedb/engines/cube2/investigations/2026-10-18-byte-normals.md); Mesa 0043 removes
 the conversion for every game), and the water's occlusion query waited for mid-frame, each query also
-ending with a submission of its own (5.6%, above: Mesa 0042;
+ending with a submission of its own (5.6%; Mesa 0042 tried to remove that and measured neutral;
 [water-query-wait](../gamedb/engines/cube2/investigations/2026-10-18-water-query-wait.md)).
 
 ### System, driver and library targets that span several games
@@ -455,7 +456,7 @@ user prioritises these over game-level fixes). Mesa's inner split is not availab
 
 | # | Target | Mean share | Games at 4%+ | Per game (%) | Lever |
 |---|---|---|---|---|---|
-| 1 | **Mesa/nv30 in the GL calls** (libgallium: state, draw, translate, upload, the query wait) | 28.6 | 6 of 7 | Sb 62.8, CC 41.2, STK 35.5, OA 23.2, dsda 22.1, Lu 14.6, OTTD 1.1 | split [above](#inside-the-graphics-stack): per-draw state 10.4 (diffuse), submission 5.2, buffers 5.4; the single big ones are [BananaBread](../gamedb/games/bananabread/)'s conversion and query wait, [OpenArena](../gamedb/games/openarena/)'s submissions for deferred frees and [SuperTuxKart](../gamedb/games/supertuxkart/)'s client arrays: Mesa 0041-0044 ([third round](#third-round-submissions-snorm8-attributes-index-scans)) |
+| 1 | **Mesa/nv30 in the GL calls** (libgallium: state, draw, translate, upload, the query wait) | 28.6 | 6 of 7 | Sb 62.8, CC 41.2, STK 35.5, OA 23.2, dsda 22.1, Lu 14.6, OTTD 1.1 | split [above](#inside-the-graphics-stack): per-draw state 10.4 (diffuse), submission 5.2, buffers 5.4; the single big ones are [BananaBread](../gamedb/games/bananabread/)'s conversion and query wait, [OpenArena](../gamedb/games/openarena/)'s submissions for deferred frees and [SuperTuxKart](../gamedb/games/supertuxkart/)'s client arrays: Mesa 0043 and 0044 ([third round](#third-round-submissions-snorm8-attributes-index-scans)); 0041 and 0042 for the submissions measured neutral and were dropped |
 | 2 | **Audio mixing and synthesis** (OpenAL Soft's mixer, ALSA's float conversion, FluidSynth, libspeq, Vorbis, SDL_mixer) | 11.9 | 5 of 7 | dsda 30.9, OTTD 16.8, OA 15.0, CC 10.0, Sb 6.0, STK 3.3, Lu 1.3 | built, not run: OpenAL Soft's mixer and libvorbis's `ov_read` without load-hit-stores, OpenAL's output 16-bit so the ALSA plug stops converting (1.9% [ClassiCube](../gamedb/games/classicube/), 0.8 STK, 0.7 OA), fluidsynth's reverb without per-sample divides ([SPU-AUDIO.md](SPU-AUDIO.md#openal-soft-on-the-ppe-conversions-and-output-format)); the music synth is also where the underruns are (dsda 2793, [OpenTTD](../gamedb/games/openttd/) 4172) |
 | 3 | **libc and libm** (memcpy, malloc and free, mutexes, math) | 9.1 | 7 of 7 | STK 15.1, Lu 13.7, OTTD 9.1, OA 8.9, dsda 7.4, CC 4.8, Sb 4.6 | libc6-dbg symbols to say which (named so far: `pthread_mutex_lock` 0.5-1.2%, `__memcmpeq` 0.4-0.7, `malloc`, `cfree` 0.4-0.9) |
 | 4 | **Soft-masked time** (kernel `__replay_soft_interrupts`, `arch_local_irq_restore`) | 8.7 (3.9 without OpenTTD) | 5 of 7 | OTTD 37.6, Lu 5.7, CC 5.0, OA 4.1, dsda 4.1, Sb 2.5, STK 1.7 | real time, split by where interrupts came back on ([below](#soft-masked-time-and-the-staging-buffer-per-frame)): OpenTTD's is its per-frame staging buffer (Mesa 0040); elsewhere hash faults 0.2-1.6, ALSA's stream lock 0.1-1.3, system call entry and exit 0.3-1.0, wakeups 0.1-1.1 (kernel local/0046 takes one lv1 call off every hash fault) |
@@ -473,49 +474,27 @@ files.
 
 Picked from [Inside the graphics stack](#inside-the-graphics-stack): the biggest single hot paths a
 driver or library change removes whole, in the games where they occur, rather than the per-draw
-state (10.4%, spread over dozens of functions, as in the first round). Four switches, off by
-default, in Mesa 26.2.4-1+ps3.545~dev (patches 0041-0044 on top of ps3.544's 0040; the debs are in
-`build/debs/hotpaths3/mesa`, not deployed, not published):
+state (10.4%, spread over dozens of functions, as in the first round). Four changes were written;
+two are in Mesa's series, both off by default:
 
 | Mesa | Switch | Takes away | Share in the profiles | Expected |
 |---|---|---|---|---|
-| 0041 | `NV30_FENCE_WORK_KICK=N` (64, the default, as upstream; 0: never) | the submissions for deferred frees | [OpenArena](../gamedb/games/openarena/) gl2min 12.5% | OpenArena's CPU about -10% with N=1024 or 0; fps up to +10% where its main thread is the limit |
-| 0042 | `NV30_QUERY_KICK=0` or `2` (1, the default: as before) | the submission at the end of every query | [BananaBread](../gamedb/games/bananabread/) 5.6% | BananaBread's CPU -5%; fps 0 to +5%, or worse in mode 0 if the water query's wait gets longer |
-| 0043 | `NV30_VTX_SNORM8=1` (only with ps3.570~dev or later: ps3.545's wedges the RSX) | u_vbuf's conversion of GL_BYTE normalized attributes | BananaBread 18-19%, [QuakeSpasm](../gamedb/games/quakespasm/) 4-6% (10-18) | BananaBread +15 to 20% fps (cube2 0011's game-side version of the same gave +17%, row 69), no system memory copies of its VRAM buffers; QuakeSpasm's CPU -4% |
-| 0044 | `NV30_MINMAX_VMX=1` | most of the min/max scan of client index arrays | [SuperTuxKart](../gamedb/games/supertuxkart/) 6.5%; OpenArena opengl1 1.3, Yamagi 1.0 (10-18) | SuperTuxKart's CPU about -5%, fps +3 to 5% |
+| 0043 | `NV30_VTX_SNORM8=1` | u_vbuf's conversion of GL_BYTE normalized attributes | BananaBread 18-19%, [QuakeSpasm](../gamedb/games/quakespasm/) 4-6% | BananaBread +15 to 20% fps (cube2 0011's game-side version of the same gave +17%), no system memory copies of its VRAM buffers; QuakeSpasm's CPU -4% |
+| 0044 | `NV30_MINMAX_VMX=1` | most of the min/max scan of client index arrays | [SuperTuxKart](../gamedb/games/supertuxkart/) 6.5%; OpenArena opengl1 1.3, Yamagi 1.0 | SuperTuxKart's CPU about -5%, fps +3 to 5% |
+
+The two others, 0041 and 0042, measured neutral and were dropped from the series with their
+switches ([below](#measured-0041-0042-0044)):
+
+- 0041 (`NV30_FENCE_WORK_KICK=N`) let `nouveau_fence_work()` submit for deferred frees only past a
+  set count instead of past 64, to remove the submissions that were 12.5% of OpenArena gl2min.
+- 0042 (`NV30_QUERY_KICK=0` or `2`) submitted a query's batch when its result was wanted, not at
+  its end, to remove the submission BananaBread's water query caused (5.6%).
 
 Not picked: the per-draw state; the query wait itself (the GPU is behind there: cube2 0010 is the
 lever); [ClassiCube](../gamedb/games/classicube/)'s and [dsda-doom](../gamedb/games/dsda-doom/)'s one submission a frame (ps3rsx's per-word cost, which
 `shadow_fast` didn't move); [OpenTTD](../gamedb/games/openttd/)'s PBO copy (0040 is its lever, measured +53% in ssdroot4);
 SuperTuxKart's vertex copies (memcpy < `u_upload_data` 10.1%: Irrlicht's legacy driver draws from
 client arrays; the lever is VBOs in the game).
-
-### Fewer submissions (Mesa 0041, 0042)
-
-**0041 nouveau: submit for deferred frees only past a set count (`NV30_FENCE_WORK_KICK=N`).**
-`nouveau_fence_work()` queues a function to run once a fence signals (the staging memory of an
-upload, a destroyed buffer's storage) and submitted the fence's batch as soon as more than 64 waited
-on it, to bound the memory they hold. The threshold is now a field of the fence list (64 by default,
-so nv50 and nvc0 are as before), from `NV30_FENCE_WORK_KICK` on nv30; 0 never submits for it. The
-frees then wait for the next submission there is anyway (0027's at a draw once the GPU caught up and
-enough is queued, a flush, a full push buffer) and hold their memory until then: at most a frame's staging copies and
-orphaned buffers. Same commands in the same order, in fewer submissions.
-
-**0042 nv30: submit a query's batch when its result is wanted, not at its end (`NV30_QUERY_KICK`).**
-1 (the default) submits at the end of every query, as upstream. 0 submits nothing there: a result
-check that finds the report not written submits the batch first, if that hasn't happened
-(`nouveau_fence_flush` on the fence that was current at the query's end), whether the caller waits
-or only polls, so `GL_QUERY_RESULT_AVAILABLE` loops get their answer; nvc0 does the same. 2 is 0
-plus a submission at the end while the GPU has finished everything before (0027's test, one read of
-the fence notifier), so a query never leaves the GPU idle that the old submission would have fed.
-The 124 report slots are recycled by spinning on the oldest: each slot holds the fence of the batch
-that writes it, and in modes 0 and 2 that batch is submitted before the spin. A context that goes
-away waits for its last fence, so no slot outlives its batch. What changes for a frame that waits
-for a result ([BananaBread](../gamedb/games/bananabread/)'s water): the wait starts at the check instead of the query's end when
-nothing submitted the batch in between, which mode 2 makes rare.
-
-No host test for these two: they change when batches go to the GPU, not what is in them; the A/B
-shows it.
 
 ### SNORM8 attributes in the vertex program (Mesa 0043)
 
@@ -544,8 +523,7 @@ fetches SNORM8 itself. The cost moves to the RSX: four vertex program instructio
 attribute and vertex, five below four components (BananaBread's world: nine, the normal's five and
 the tangent's four).
 
-**Status (2026-10-19): fixed after a wedge, not yet re-run.** The first build (Mesa ps3.545~dev)
-fetched each attribute with its own component count, so BananaBread's R8G8B8_SNORM normals went to
+**Status: fixed after a wedge, not yet run on the PS3 since.** The first build fetched each attribute with its own component count, so BananaBread's R8G8B8_SNORM normals went to
 the RSX as U8_USCALED x3. Its first run with the switch (batch ssdroot6, `NV30_VTX_SNORM8=1`,
 BananaBread base) raised graph exception 0x106 2.2 s into the demo. The GPU was dead until the
 console rebooted, and the game spun in `nv30_query_result`. The run before it in the same boot,
@@ -554,10 +532,9 @@ redefinition (decoded in `docs/dumps/exception-0x106-ub256-snorm8.txt`). RPCS3 a
 4 components only, and nouveau's table has U8_USCALED only as R8G8B8A8_USCALED, so the 3-component
 fetch is the cause ([RSX.md](RSX.md#errors-and-what-wedges-the-gpu)). 0041 and 0042 were off
 (defaults) in that run, and 0040 and 0044 were inactive. The fix is the four-byte fetch above, in
-Mesa 26.2.4-1+ps3.570~dev (`build/debs/hotpaths3b/mesa`, not deployed, not published). ps3rsx
-0.545~dev (`build/debs/hotpaths3b/ps3rsx-472`, for the booted kernel .472) refuses UB256 with any
-size but 4 or 0, so a stream like ps3.545's now fails its push instead of wedging the GPU. The
-controlled re-test comes before any A/B (docs/TESTS.md Next, "0043 re-test").
+the series' 0043. ps3rsx's validator refuses UB256 with any size but 4 or 0, so a stream like the
+first build's fails its push instead of wedging the GPU. A controlled re-test, alone and as the
+last thing in a boot, comes before any A/B ([TESTS.md](TESTS.md), "0043 re-test").
 
 Tests (`tools/run-tests.sh mesa-vtx-snorm8`, from `build/work/mesa`):
 
@@ -602,12 +579,12 @@ deb builder's cross compiler under qemu-ppc64.
 
 ### Measured: 0041, 0042, 0044
 
-0041 and 0042 were dropped on 2026-10-31 on these numbers; what follows is why.
+0041 and 0042 were dropped on these numbers; what follows is why.
 
 Each switch against the unset default in the same boot, rotated, picture right in every run,
 interfered runs left out (kernel .472, SSD root, Mesa ps3.545~dev, 0043 not used). First x2-x3 on the
-game whose profile promised the most (batches ssdroot6 and ssdroot7, 2026-10-19), then x5 where that
-looked like a gain (ssdroot9) and on other games (ssdroot11, 2026-10-20).
+game whose profile promised the most (batches ssdroot6 and ssdroot7), then x5 where that looked like
+a gain (ssdroot9) and on other games (ssdroot11).
 
 0041 `NV30_FENCE_WORK_KICK` (1024 and 0 against unset), OpenArena gl2min:
 
@@ -673,10 +650,10 @@ Numbers: gamedb:batch/2026-10-20-ssdroot9-minmax-vmx (batch ssdroot9 Mesa 0044: 
 Numbers: gamedb:batch/2026-10-20-ssdroot11-minmax-vmx (batch ssdroot11 Mesa 0044: NV30_MINMAX_VMX=1 against unset on Sauerbraten base and OpenArena gl2min x3 (SSD root .472 Mesa ps3.545~dev), 2026-10-20; medians over the runs of each game and variant).
 <!-- /gamedb:batch-table -->
 
-- **0041: neutral, stays off.** +5% in ssdroot6 at n=2 (two more runs interfered by an SSH session),
+- **0041: neutral, dropped.** +5% in ssdroot6 at n=2 (two more runs interfered by an SSH session),
   +1.5% at n=5 in ssdroot9, inside the spread. The CPU the profile promised (-10%) is not there: the
   whole run's CPU seconds stayed level or rose with the extra frames.
-- **0042: neutral**, nothing to offer on BananaBread; drop it unless another game shows a gain.
+- **0042: neutral**, nothing to offer on BananaBread; dropped.
 - **0044: a gain where the min/max loops run.** SuperTuxKart +5% at n=3, then 22 against 20 fps
   (+10%) at n=5 with gameplay stalls 0.6 against 1.2 s and CPU 307 against 320 s: a candidate
   default. Neutral on BananaBread and OpenArena, whose draws don't scan client index arrays much.
@@ -686,8 +663,8 @@ difference. The OpenAL mixer wedge hit 3 of the 6 SuperTuxKart runs of ssdroot7 
 fps; three of the 9 OpenArena runs of ssdroot6 ended with ioquake3's DOUBLE SIGNAL FAULT at the SIGTERM
 of the window's end, as four earlier runs without 0041 did.
 
-The 0043 run of 2026-10-19 19:24Z (BananaBread, `NV30_VTX_SNORM8=1`, graph exception 0x106) is
-analysed above; it has no numbers.
+The first 0043 run (BananaBread, `NV30_VTX_SNORM8=1`, graph exception 0x106) is analysed above; it
+has no numbers.
 
 ## Soft-masked time and the staging buffer per frame
 
@@ -857,30 +834,24 @@ measured: `mismatches` must be 0 after `insert_readback=2` sessions, else stop:
     ENVS="- PS3HTAB_INSERT_READBACK=0" /var/tmp/bench/harness/run.sh bench classicube base 3
     python3 /var/tmp/bench/analysis/report.py /var/tmp/ps3-bench/<run dirs>...
 
-Batch hotpaths3 (Mesa 0041-0044, the third round above). Install Mesa 26.2.4-1+ps3.570~dev from
-`build/debs/hotpaths3b/mesa` (ps3.545 in `build/debs/hotpaths3/mesa` has the 0043 that wedges the
-RSX: never run `NV30_VTX_SNORM8=1` on it) and ps3rsx 0.545~dev for .472 from
-`build/debs/hotpaths3b/ps3rsx-472`, after the 0043 re-test in docs/TESTS.md passed (every switch
-off by default, so the other rows are unaffected), then same boot, interleaved, x3. Pictures: BananaBread's world lighting and water,
-QuakeSpasm's model shading, [SuperTuxKart](../gamedb/games/supertuxkart/)'s track and karts all there; MemAvailable (bench.txt's
-`min_memavailable_kb`) for 0041, which holds staging memory until the next submission:
+Batch hotpaths3 (Mesa 0043 and 0044, the third round above) is queued in [TESTS.md](TESTS.md), after
+the 0043 re-test there has passed. It needs a Mesa build of the current series installed and
+ps3rsx's validator with the UB256 rule (both are in the current packages; install only with the
+maintainer's OK), then, in the same boot, interleaved, x3. Pictures: BananaBread's world lighting
+and water, QuakeSpasm's model shading, [SuperTuxKart](../gamedb/games/supertuxkart/)'s track and karts all there:
 
-    ENVS="- NV30_FENCE_WORK_KICK=1024 NV30_FENCE_WORK_KICK=0" /var/tmp/bench/harness/run.sh bench openarena gl2min 3
-    ENVS="- NV30_VTX_SNORM8=1 NV30_QUERY_KICK=2 NV30_VTX_SNORM8=1+NV30_QUERY_KICK=2" /var/tmp/bench/harness/run.sh bench bananabread base 3
-    ENVS="- NV30_QUERY_KICK=0" /var/tmp/bench/harness/run.sh bench bananabread base 3
+    ENVS="- NV30_VTX_SNORM8=1" /var/tmp/bench/harness/run.sh bench bananabread base 3
     ENVS="- NV30_MINMAX_VMX=1" /var/tmp/bench/harness/run.sh bench supertuxkart lean 3
     ENVS="- NV30_VTX_SNORM8=1" /var/tmp/bench/harness/run.sh bench quakespasm base 3
-    # control: nothing to take away in [ClassiCube](../gamedb/games/classicube/) (no SNORM8, no queries, few deferred frees)
-    ENVS="- NV30_FENCE_WORK_KICK=1024+NV30_QUERY_KICK=2+NV30_VTX_SNORM8=1+NV30_MINMAX_VMX=1" /var/tmp/bench/harness/run.sh bench classicube base 2
+    # control: nothing to take away in [ClassiCube](../gamedb/games/classicube/) (no SNORM8)
+    ENVS="- NV30_VTX_SNORM8=1+NV30_MINMAX_VMX=1" /var/tmp/bench/harness/run.sh bench classicube base 2
     # profiles with the switches (for the CPU shares, not for fps)
-    PERF=1 MEM=1 ENVS="NV30_VTX_SNORM8=1+NV30_QUERY_KICK=2" /var/tmp/bench/harness/run.sh bench bananabread base 1
-    PERF=1 MEM=1 ENVS="NV30_FENCE_WORK_KICK=1024" /var/tmp/bench/harness/run.sh bench openarena gl2min 1
+    PERF=1 MEM=1 ENVS="NV30_VTX_SNORM8=1" /var/tmp/bench/harness/run.sh bench bananabread base 1
     PERF=1 MEM=1 ENVS="NV30_MINMAX_VMX=1" /var/tmp/bench/harness/run.sh bench supertuxkart lean 1
 
 In the profiles, `generic_run` should be gone from BananaBread (and `nouveau_buffer_transfer_map`
-reads of its world buffers), `nv30_query_end > nouveau_pushbuf_kick` near 0,
-`nouveau_fence_work > nouveau_fence_kick` gone from [OpenArena](../gamedb/games/openarena/), and `vbo_get_minmax_index_mapped`
-down to a fifth or less in SuperTuxKart (`stacks.py chain` reads all four).
+reads of its world buffers), and `vbo_get_minmax_index_mapped` down to a fifth or less in
+SuperTuxKart (`stacks.py chain` reads both).
 
 ## Fewer draws can cost the GPU more
 
@@ -921,19 +892,4 @@ what other channels changed since this one ran (a per-channel stale bitmap, whic
 proof); immediate mode out of [QuakeSpasm](../gamedb/games/quakespasm/)'s 2D path; ETR's and [SuperTuxKart](../gamedb/games/supertuxkart/)'s client vertex arrays
 (VBOs in the games). They are in [backlog/graphics.md](backlog/graphics.md).
 
-## History
-
-- 2026-10-18 early morning: the profiling batch, its PS3-side text files found broken, the analysis
-  moved to the PC; 0033 and 0034 written (Mesa ps3.407).
-- 2026-10-18 06:47 (row 57, commit da8239c): 0033 +53% on [BananaBread](../gamedb/games/bananabread/), made the default in ps3.408.
-  07:43 (row 58, commit 350683b): [QuakeSpasm](../gamedb/games/quakespasm/) LUT and the fence pool neutral.
-- 2026-10-18 morning: the second round (0035, 0036, cube2 0010, xmoto 0004, `shadow_fast`; Mesa
-  ps3.416~dev, ps3rsx 0.250~dev). 14:21 and 14:38 (rows 64-65, commits 31e356a, 0382e3e): the query
-  wait's single-run gain not confirmed.
-- 2026-10-18 evening, batch 16 (row 68, commit 296f99d): chunks1 and stream repeated.
-- 2026-10-19 (batch ssdroot2, rows 73 and 75): gameplay profiles of seven games on the SSD root
-  (unsymbolised Mesa) and the `shadow_fast` A/B (no gain).
-- 2026-10-19 afternoon: those seven profiles symbolised on the PC; the third round, Mesa 0041-0044
-  (ps3.545~dev), built with host tests, waiting for batch hotpaths3.
-
-Older versions and the dated history: [archive/HOTPATHS.md](archive/HOTPATHS.md).
+Older versions and the dated history (the page's former History section is at the end of the archived original): [archive/HOTPATHS.md](archive/HOTPATHS.md).

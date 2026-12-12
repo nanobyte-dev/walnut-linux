@@ -483,3 +483,21 @@ The Mesa ps3.416~dev and ps3rsx 0.250~dev builds in the table above ran on the P
 batch's) and `EXTRA_DEBS` (the game's deb and -dbgsym of the profiled build, for its own
 frames); runs need MEM=1 for the Mesa maps (or a record started before Mesa loaded). Delete
 `build/tmp/hotpaths*` afterwards.
+
+## History of the reference page
+
+Moved here unchanged from docs/HOTPATHS.md, which now describes the current state only.
+
+- 2026-10-18 early morning: the profiling batch, its PS3-side text files found broken, the analysis
+  moved to the PC; 0033 and 0034 written (Mesa ps3.407).
+- 2026-10-18 06:47 (row 57, commit da8239c): 0033 +53% on [BananaBread](../gamedb/games/bananabread/), made the default in ps3.408.
+  07:43 (row 58, commit 350683b): [QuakeSpasm](../gamedb/games/quakespasm/) LUT and the fence pool neutral.
+- 2026-10-18 morning: the second round (0035, 0036, cube2 0010, xmoto 0004, `shadow_fast`; Mesa
+  ps3.416~dev, ps3rsx 0.250~dev). 14:21 and 14:38 (rows 64-65, commits 31e356a, 0382e3e): the query
+  wait's single-run gain not confirmed.
+- 2026-10-18 evening, batch 16 (row 68, commit 296f99d): chunks1 and stream repeated.
+- 2026-10-19 (batch ssdroot2, rows 73 and 75): gameplay profiles of seven games on the SSD root
+  (unsymbolised Mesa) and the `shadow_fast` A/B (no gain).
+- 2026-10-19 afternoon: those seven profiles symbolised on the PC; the third round, Mesa 0041-0044
+  (ps3.545~dev), built with host tests, waiting for batch hotpaths3.
+
