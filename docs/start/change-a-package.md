@@ -93,7 +93,8 @@ installed from Debian on the PS3 first; apt names it. The header of `tools/deplo
 library's source often builds several with other names (`ls build/debs/<pkg>` lists them).
 
 Two traps. `make deploy` reads everything in `build/debs`, so delete the `.deb` files of builds you don't
-want installed. The build container leaves `build/debs/<pkg>` owned by root; to remove such a folder, run
+want installed. A build leaves what it writes under `build/` owned by you; only a tree built before that
+was fixed can hold root-owned folders, which you remove with
 `docker run --rm -v "$PWD/build:/b" debian:stable-slim rm -rf /b/debs/<pkg>`. And
 a clean `N~local` build won't replace an installed official `N` of the same commit: keep a change
 uncommitted (a `~dev` build installs) or deploy a newer commit.

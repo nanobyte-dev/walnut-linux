@@ -19,7 +19,9 @@ PKG=$1
 PD=$(tools/pkg-dir.sh "$PKG")
 . "$PD/package.conf"
 OUT=build/sources/$PKG
+# build/sources itself is made here, as root: it belongs to the user who ran make, like what is in it
 mkdir -p "$OUT"
+chown "${OWNER:-0:0}" build/sources
 DSC=$OUT/${SOURCE}_${VERSION#*:}.dsc
 if [ ! -e "$DSC" ]; then
 	if [ -n "${COMPONENT:-}" ] && [ "$COMPONENT" != main ]; then

@@ -34,6 +34,8 @@ ${_CHROOT_LOCKED:-}
 $1
 "*) return 0 ;; esac
 	exec {fd}>"$1.lock" || return 1
+	# the lock file is made as root in the build container: hand it to the user who ran make (OWNER, as in deb-build.sh)
+	[ -z "${OWNER:-}" ] || chown -h "$OWNER" "$1.lock" 2>/dev/null || true
 	flock -w 60 "$fd" || { echo "!! chroot: $1 is in use by another run ($1.lock)" >&2; return 1; }
 	_CHROOT_LOCKED="${_CHROOT_LOCKED:-}
 $1"
