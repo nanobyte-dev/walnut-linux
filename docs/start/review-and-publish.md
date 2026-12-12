@@ -35,8 +35,8 @@ checks may wait until the maintainer approves the run.
 A whole `make test` takes about 25 minutes on a PC and skips the suites whose source trees you haven't
 made (every `mesa-*` suite needs `make mesa-work`), so CI's run covers more. Run it once on a fresh clone
 before your change: a suite that is already red there isn't yours, so name it in the pull request
-instead. The commit checks also print `reminders: warning` lines: those are the maintainer's dated to-do
-list (`docs/reminders.toml`), and you can ignore them.
+instead. The commit checks print the maintainer's dated to-do list (`docs/reminders.toml`) only in the
+maintainer's own clone, so you won't see it.
 - **submission: import, don't merge** is required. It passes on an ordinary pull request and fails on one
   that adds a `submissions/` folder or any other private path, so that nobody merges a played session by
   mistake.

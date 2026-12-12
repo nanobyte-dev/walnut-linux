@@ -1,8 +1,13 @@
 """reminders: docs/reminders.toml lists dated reminders ([[reminder]] with due = "YYYY-MM-DD" and what = "...").
 A warning for each one past its due date, never an error for a late one; a malformed file is an error.
-WALNUT_TODAY=YYYY-MM-DD replaces today's date (the test uses it)."""
+WALNUT_TODAY=YYYY-MM-DD replaces today's date (the test uses it).
+The warnings are the maintainer's own to-do list, so they only print in the maintainer's clone (the one with
+walnut-private, tools/private_repo.py). WALNUT_REMINDERS=1 prints them anywhere, =0 never (the test uses it).
+The schema check of the file runs everywhere."""
 import datetime
+import importlib.util
 import os
+from pathlib import Path
 import tomllib
 
 NAME = "reminders"
@@ -14,6 +19,16 @@ SHARED_INPUTS = ()
 def today():
     v = os.environ.get("WALNUT_TODAY")
     return datetime.date.fromisoformat(v) if v else datetime.date.today()
+
+
+def show_warnings(ctx):
+    v = os.environ.get("WALNUT_REMINDERS")
+    if v in ("0", "1"):
+        return v == "1"
+    spec = importlib.util.spec_from_file_location("private_repo", str(Path(__file__).resolve().parents[2] / "private_repo.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.is_maintainer(ctx.root)
 
 
 def select(ctx):
@@ -60,6 +75,8 @@ def run(ctx, files):
     entries, bad = parse(data)
     for b in bad:
         ctx.error(PATH, b)
+    if not show_warnings(ctx):
+        return
     now = today()
     for due, what in sorted(entries):
         if due <= now:

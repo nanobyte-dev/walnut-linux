@@ -1005,18 +1005,32 @@ class KeyExpiry(Base):
 class Reminders(Base):
     TOML = '[[reminder]]\ndue = "2026-11-06"\nwhat = "do the thing"\n\n[[reminder]]\ndue = "2027-03-01"\nwhat = "later"\n'
 
-    def check(self, today, text=None):
+    def check(self, today, text=None, show="1"):
         self.r.write("docs/reminders.toml", self.TOML if text is None else text)
         self.r.add("docs")
-        old = os.environ.get("WALNUT_TODAY")
+        saved = {k: os.environ.get(k) for k in ("WALNUT_TODAY", "WALNUT_REMINDERS")}
         os.environ["WALNUT_TODAY"] = today
+        if show is None:
+            os.environ.pop("WALNUT_REMINDERS", None)
+        else:
+            os.environ["WALNUT_REMINDERS"] = show
         try:
             return [f for f in self.r.run(["reminders"]) if f[0] == "reminders"]
         finally:
-            if old is None:
-                del os.environ["WALNUT_TODAY"]
-            else:
-                os.environ["WALNUT_TODAY"] = old
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_contributor_clone_sees_no_warnings(self):
+        # no walnut-private in the test repository, and no switch: quiet
+        self.assertEqual(self.check("2026-11-10", show=None), [])
+        self.assertEqual(self.check("2026-11-10", show="0"), [])
+
+    def test_bad_file_is_still_an_error_without_warnings(self):
+        f = self.check("2026-11-10", '[[reminder]]\ndue = "soon"\nwhat = "x"\n', show="0")
+        self.assertEqual([x[1] for x in f], ["error"])
 
     def test_future_is_quiet(self):
         self.assertEqual(self.check("2026-11-05"), [])
