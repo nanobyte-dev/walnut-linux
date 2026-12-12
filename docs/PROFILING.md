@@ -36,7 +36,7 @@ On the PS3 (`make bench-push` done; ps3-gpu-tools 0.391 or later for `PERF=1`'s 
 |---|---|---|
 | `PERF=1` | off | perf record of the window (ps3-bench.sh `BENCH_PERF=1`) |
 | `PERF_HZ` | 499 | samples a second per running thread |
-| `PERF_ALL=1` | off | also a system-wide record without call graphs (`perf-sys.data`): kworkers, interrupts, idle. Off because `perf record -a -g` hung the PS3 once ([DESKTOP.md](DESKTOP.md)); this one has no `-g`, but no run has tried it yet: watch the first one |
+| `PERF_ALL=1` | off | also a system-wide record without call graphs (`perf-sys.data`): kworkers, interrupts, idle. Off because `perf record -a -g` hung the PS3 once ([CONSOLE.md](CONSOLE.md) has the rule, [the account](archive/DESKTOP-PLAN.md#early-performance-fixes-2026-10-14)); this one has no `-g`, but no run has tried it yet: watch the first one |
 | `PERF_SYMS=1` | off | perf-post.sh also packs the symbols for analysis on the PC (`perf-syms.tar`, `perf-kallsyms`) |
 | `MEM=1` | off | the memory snapshots (client.sh `BENCH_MEM=1`) |
 | `PERF_LOAD=1` | off | the start-up profile ([below](#start-up-profiling)) |
@@ -627,7 +627,7 @@ hit costs). The design estimate was 0.5-2 KiB a stage (16-byte instructions, a f
 `NV30_SHADER_CACHE_STATS=1` prints a `nv30-shcache:` line at context destruction and at exit with
 hits, misses and the ms of each for TGSI, fragment and vertex programs (report.py `shc_*`). With the
 cache off every creation counts as a miss, so an off run's `shc_miss_ms` is the most the cache could
-save.
+save. Compile-tested only: nv30 code can't run on the host.
 
 **Its upper bound, measured.** The cache can save at most the `shader.backend` seconds. Batch 17, load
 plus warm-up, all threads: OpenArena 0.28, [BananaBread](../gamedb/games/bananabread/) 0.39, [Luanti](../gamedb/games/luanti/) 0.11, STK 0.11, [ClassiCube](../gamedb/games/classicube/) 0.02 s
