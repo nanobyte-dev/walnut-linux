@@ -11,7 +11,7 @@ for anyone who measures or chases them.
 - The game prefetch we tried against disk stalls gave no gain and is off by default.
 - The interference detector throws out runs that someone disturbed.
 
-Last updated: 2026-11-03.
+Last updated: 2026-12-12.
 
 Profiles of where the CPU goes are in
 [PROFILING.md](PROFILING.md); per-game numbers in [games/README.md](games/README.md). Terms such as
@@ -626,7 +626,7 @@ run of batch ssd1 (230542Z). All were left out of their rows.
 
 ### The bench console
 
-When the desktop stops, the TV used to keep the last frame: the user saw a frozen boot splash and
+When the desktop stops, the TV used to keep the last frame: the maintainer saw a frozen boot splash and
 thought the PS3 had locked up. Now `quiet` writes a "BENCHMARK RUNNING" screen to tty8 (`BENCH_VT`,
 0 turns it off) and switches to it. The screen says what runs (run.sh passes game and variant as
 `BENCH_WHAT`), when it started, and that any input invalidates the run. tty8 has no getty (logind
@@ -647,7 +647,7 @@ each such line is a mouse button pressed in the game. Run over the 339 pulled di
 
 | Run | Evidence | Matrix row affected |
 |---|---|---|
-| 20261017T181626Z-supertuxkart-nohd | VT switch away 127 s after the X start, back 4 s later (the user's Ctrl+Alt+F2) | none (not in the matrices) |
+| 20261017T181626Z-supertuxkart-nohd | VT switch away 127 s after the X start, back 4 s later (the maintainer's Ctrl+Alt+F2) | none (not in the matrices) |
 | 20261017T224350Z-luanti-allbatchoff | 3 digs at 61 s, in the warm-up (stalls of 2.5 and 0.6 s at 59-62 s) | "Luanti ps3.364 batching ...": allbatchoff is the median of this run and one clean run |
 | 20261018T081125Z-luanti-base | 1 activate (right click, empty hand) at 105 s, in the window | "batch 8 ...": luanti-base@wkkick10+perf |
 | 20261018T093700Z-luanti-base | 4 activates at 142 s and 2 digs at 148 s, in the window; the run's longest frames right after the digs (698 ms at 147.6 s, 1943 ms at 150.1 s, 546 ms at 150.7 s) | "Luanti ps3.405 memory variants ...": base (its 6.5 s of gameplay stalls and 1943 ms longest frame) |
@@ -661,7 +661,7 @@ settled the Luanti comparison: base 1.5 and 2.1 s of gameplay stalls, cliunload 
 5.2 s, and lean draws a black void at 150 s in both clean runs (so lean does fail to draw the world;
 batch 16 traced it to `chunk3`). The same photos show a solitaire game in progress on the PC's screen
 at those minutes (12:39-12:44 local). If the mouse used there is also paired with the PS3's Logitech
-receiver, the user's own mouse reaches the PS3; nobody has checked.
+receiver, the maintainer's own mouse reaches the PS3; nobody has checked.
 
 What saved files can't show: key presses, mouse motion and controller input that left no trace in a
 game's log, the game window losing focus, and SSH logins or commands during a run. The journal isn't
@@ -675,9 +675,9 @@ four, and SSH scans of the journal and Xorg logs ran in the last one. Batch 16 r
 
 ### Checking it on the PS3
 
-Still to do. The detector has run with every bench run since batch 15 and the clean [Luanti](../gamedb/games/luanti/) re-runs report
-`interfered=0`, but the deliberate checks below need someone at the PS3 and have not been done
-(PLAN 1.13). Needs ps3-gpu-tools 0.453 or later and `make bench-push`; nobody else using the PS3;
+The detector runs with every bench run, flags real disturbances (runs it flags are left out of the
+tables) and the clean [Luanti](../gamedb/games/luanti/) re-runs report `interfered=0`. The deliberate checks below need someone at
+the PS3 and have not been done yet; they are queued in [TESTS.md](TESTS.md) (PLAN 1.13). Needs ps3-gpu-tools 0.453 or later and `make bench-push`; nobody else using the PS3;
 webMAN fan on SYSCON.
 
 1. `run.sh smoke openarena`, then press one key on the PS3's keyboard about 30 s in. The run ends
@@ -704,19 +704,4 @@ a debugfs `ps3rsx_stats` with lockless counters and for a lock-free vswap `stats
 [backlog/smoothness.md](backlog/smoothness.md) (PLAN 3.11), as is the recorder's own A/B on the fixed
 kernel.
 
-## History
-
-- 2026-10-17 evening: first recorder runs; the gameplay-only columns added after [OpenArena](../gamedb/games/openarena/)'s reloads
-  turned out to be most of its stall time.
-- 2026-10-18 ~02:40-03:20 (row 55, commit b9a4187): recorder off/on alternation shows it removes
-  stalls; OpenArena's remaining stalls are CPU, [BananaBread](../gamedb/games/bananabread/)'s disk.
-- 2026-10-18 ~04:00 (row 56, commit fce0c5b): probe and wakers; the lost decrementer confirmed on the
-  idle thread; the 10 ms kicker halves OpenArena's gameplay stalls and becomes the stopgap.
-- 2026-10-18 15:13 (row 66, commit e59c09a): `local/0009` on .419, on/off in game (SSH-polled).
-- 2026-10-18 evening, batch 16 (row 68, commit 296f99d): the clean on/off repeat on .433; the
-  prefetch A/B shows no gain and its default goes to off.
-
-- 2026-10-29: Luanti's render thread starved by its own workers (luanti 0010, 0011); the
-  `stall_main_pct`/`stall_rest_pct` check over the other games finds no second case.
-
-Older versions and the dated history: [archive/STALLS.md](archive/STALLS.md).
+Older versions and the dated history (the page's former History section is at the end of the archived original): [archive/STALLS.md](archive/STALLS.md).
