@@ -810,3 +810,12 @@ mean wait (games/bench/results row "libspeq 0.367 (shared deadline pool)"). dsda
 chops, less; whether the rest is the pool's wait, SDL's audio buffer or the game's own frame stalls is
 not established. OpenAL Soft's mixer stays on the PPE (3.7-4.7%, under the bar).
 
+
+## History of the reference page
+
+Moved here unchanged from docs/SPU-AUDIO.md, which now describes the current state only.
+
+- 2026-10-16: OpenAL mixer designed (never built). 2026-10-17: M0 measured the mixer under the bar, so the design was parked. The same day fluidsynth's version 1 was built and run (CPU moved, chopping stayed), then version 2 (underruns halved), then the shared deadline pool (libspeq 0.367, 2026-10-17 late).
+- 2026-10-19: the PPE side of the audio libraries costed under qemu with a load-hit-store counter; OpenAL's mixer, libvorbis's ov_read and fluidsynth's reverb patched, OpenAL's 16-bit output made the default, the effects switch added; built, not yet run on the PS3.
+- Version 1 gave fluidsynth its own one-worker deadline queue, with DXT on a bulk queue of 4 and OpenAL's mixer imagined as a second one-worker queue, to keep every process at 6 contexts. The deadline pool replaced that arrangement so that every latency-bound service shares the same 2 SPEs.
+

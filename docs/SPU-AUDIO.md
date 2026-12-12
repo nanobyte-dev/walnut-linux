@@ -7,10 +7,11 @@
 - OpenAL Soft's mixer takes 3.7 to 4.7% of a game's samples, under the 6% bar we set, so no SPU
   mixer exists.
 - What stays on the PPE (the main core) is made cheaper there: OpenAL's mixer, libvorbis's `ov_read`,
-  OpenAL's 16-bit output and fluidsynth's reverb. These changes are built and tested on the PC but
-  haven't run on the PS3. Read the page to work on game audio.
+  OpenAL's 16-bit output and fluidsynth's reverb. These changes are tested on the PC and measured
+  on the PS3 in one benchmark batch (small gains); how they sound hasn't been judged by ear yet.
+  Read the page to work on game audio.
 
-Last updated: 2026-10-28.
+Last updated: 2026-12-12.
 
 The mixer design that was never built is in [research/OPENAL-SPU-MIXER.md](research/OPENAL-SPU-MIXER.md).
 The runtime under both is in [SPU.md](SPU.md).
@@ -367,17 +368,13 @@ setting's type (integers also on/off, yes/no, true/false); unknown names and bad
 and skipped; what was applied goes to stderr once (`fluidsynth: settings overridden: ...`). OpenTTD,
 dsda-doom and SDL_mixer's fluidsynth backend all set their settings before `new_fluid_synth()` and
 call nothing afterwards that turns the effects back on. The file is not shipped: the default stays
-Debian's until the user has listened; a chosen default would go into ps3-system as that file. The
+Debian's until the maintainer has listened; a chosen default would go into ps3-system as that file. The
 bench token `FLUIDFX=off|norev|nocho|cho1|on` sets the variable for one run.
 
 **Tests.** `make -C ps3-spu test-fluidsynth` passes with 0002 and 0003; with reverb and chorus on,
 `SPEQ_SYNTH=off` is identical to unpatched Debian (so 0003 is exact) and the ppe/spu paths sit at 130
-to 133 dB SNR. Neither patch has run on the PS3.
+to 133 dB SNR. On the PS3 one benchmark batch ran them: OpenTTD's music with the divide-free reverb
+35 fps against 34, effects off 40 ([test log](log/tests/2026-10.md)). How they sound is for the
+maintainer to judge by ear ([TESTS.md](TESTS.md)).
 
-## History
-
-- 2026-10-16: OpenAL mixer designed (never built). 2026-10-17: M0 measured the mixer under the bar, so the design was parked. The same day fluidsynth's version 1 was built and run (CPU moved, chopping stayed), then version 2 (underruns halved), then the shared deadline pool (libspeq 0.367, 2026-10-17 late).
-- 2026-10-19: the PPE side of the audio libraries costed under qemu with a load-hit-store counter; OpenAL's mixer, libvorbis's ov_read and fluidsynth's reverb patched, OpenAL's 16-bit output made the default, the effects switch added; built, not yet run on the PS3.
-- Version 1 gave fluidsynth its own one-worker deadline queue, with DXT on a bulk queue of 4 and OpenAL's mixer imagined as a second one-worker queue, to keep every process at 6 contexts. The deadline pool replaced that arrangement so that every latency-bound service shares the same 2 SPEs.
-
-Older versions and the dated history: [archive/SPU-AUDIO.md](archive/SPU-AUDIO.md).
+Older versions and the dated history (the page's former History section is at the end of the archived original): [archive/SPU-AUDIO.md](archive/SPU-AUDIO.md).
