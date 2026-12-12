@@ -1382,3 +1382,20 @@ change is booted before root moves.
   drivers/block/ps3disk.c), `linux/patches/ps3/0010` and `0150`, the
   `.457` kernel config (`EFI_PARTITION=y`, `MSDOS_PARTITION=y`, `EXT4_FS=y`, `PS3_STRGMNGR` off),
   docs/OTHEROS-PATCHES.md, docs/FLASH-SYSCON.md.
+
+## History of the reference page
+
+Moved here unchanged from docs/GAMEOS-HDD.md, which now describes the current state only.
+
+- 2026-10-18: `dev_hdd0` read-only on `.419`; `dev_hdd1`'s NLS failure on `.433`, fixed for
+  `.457`. The research into a Linux region concluded that stock Evilnat gives only 22 GiB and only
+  after a full reformat; the disk-image route was proposed the same day as the alternative.
+- 2026-10-18: Phase A built (b0cd553, 95d0ef1, ff91438, 35f2600). Its plan expected, from batch 16's
+  start-up numbers, that loads would get 15-51% shorter with the game data on the SSD, assuming the
+  load's disk wait was game data. Batch ssd1 showed it is mostly the binary, libraries, Mesa and
+  shader cache, which led straight to Phase B.
+- 2026-10-19: Phase A on the PS3 (`.472`), batch ssd1 stopped early for Phase B (9e6bc57). Phase B
+  built (fe191f7 and following), installed and booted at about 03:35. The kernel guard written
+  (07fa26b), kept out of the series until both tools registered and sealed their ranges, then put
+  in (1abb2a1). The image header designed and stopped.
+
