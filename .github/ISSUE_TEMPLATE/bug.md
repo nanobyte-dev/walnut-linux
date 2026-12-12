@@ -22,6 +22,6 @@ labels: 'bug'
 
 
 ### Logs
-<!-- `walnut-bugreport` on the PS3 makes a file with the version list and the relevant logs and redacts addresses and names. Attach it. -->
+<!-- `sudo walnut-bugreport` on the PS3 makes a file with the version list and the relevant logs and redacts addresses and names. Attach it. -->
 
 <!-- A security problem does not belong here: see SECURITY.md -->

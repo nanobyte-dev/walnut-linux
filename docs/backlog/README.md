@@ -1,19 +1,22 @@
 # Backlog: everything not tried yet, ranked
 
 This is everything we have not tried, and everything built but never measured, ranked across the
-whole project. The order follows the user's rule of 2026-10-18: smoothness (stalls, 1% low, the
+whole project. The order follows the maintainer's rule that smoothness (stalls, 1% low, the
 longest frame) ranks above average fps, so an item that removes stalls outranks one that adds a few
-fps. Items that protect the console or its data sit with the first ones, and release work comes last
-(the user, 2026-10-18 evening). Each line links to its full entry in an area file (the evidence,
+fps. Items that protect the console or its data sit with the first ones, and release work comes last.
+Each line links to its full entry in an area file (the evidence,
 effort, risk, what it needs and how to start); what is built and measured is in the reference docs
 ([docs/README.md](../README.md)), the stage plan and its open decisions D1-D14 in
 [PLAN.md](../PLAN.md), the test queue in [TESTS.md](../TESTS.md).
 
-State as of 2026-10-19 morning (TESTS.md through batch ssd1 and tonight's SSD-root batches).
+The list is kept up to date with the test log: a line whose work is built or done stays, marked as
+such, until what is left of it (a default to decide, a publish) is settled.
 
 **How to read a line.** Effort: S = a day or less, M = days, L = weeks. Needs: **PS3** = runs on the
 console with nobody at it (the measurement protocol), **user** = the user at the console or TV
-(reboots, listening, the controller, decisions), **host** = the PC only. A **wedge** (a graph
+(reboots, listening, the controller, decisions), **host** = the PC only. A line tagged **good first task** is one a newcomer can take without a PS3 or
+a decision by the maintainer: Effort S, Needs host only, and an entry that gives its risk as none or
+low. No line meets all three at the moment. A **wedge** (a graph
 exception that stops the RSX until a console reboot) is the risk named most often in the area
 files. "PLAN" is the stage item number in PLAN.md, "Was" the number the item had in the old
 IDEAS.md. Terms: [glossary](../GLOSSARY.md).

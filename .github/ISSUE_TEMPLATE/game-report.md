@@ -22,7 +22,7 @@ labels: 'game'
 
 
 ### Evidence
-<!-- A screenshot (Alt+F12 on the console takes one), the game's log, or the file made by `walnut-bugreport` -->
+<!-- A screenshot (Print Screen on the desktop saves one to ~/Pictures/Screenshots), the game's log, or the file made by `sudo walnut-bugreport` -->
 
 
 ### Played session

@@ -16,7 +16,7 @@ The maintainer's rule [Memory trims](RULES.md#memory-trims) (2026-10-17) is the 
 
 ### Why Openbox, tint2 and PCManFM
 
-The first plan (2026-10-14) was LXQt. It ran, but memory was the limit: with 165 MB of RAM then visible, a full LXQt session pushed 160 MB to swap and the PS3 spent half an hour re-reading 10 GB from NFS because program pages were evicted and fetched again. On 2026-10-15 we measured LXQt, IceWM, Xfce and Enlightenment and kept Openbox + tint2 + PCManFM; the others were dropped from the image (`image/desktop-setup.sh`). The footprints (PSS, swapped pages included) from that round:
+The first plan (2026-10-14) was LXQt. It ran, but memory was the limit: with 165 MB of RAM then visible, a full LXQt session pushed 160 MB to swap and the PS3 spent half an hour re-reading 10 GB from NFS because program pages were evicted and fetched again. On 2026-10-15 we measured LXQt, IceWM, Xfce and Enlightenment and kept Openbox + tint2 + PCManFM; the others were dropped from the image. The footprints (PSS, swapped pages included) from that round:
 
 | Part | Memory |
 |---|---|

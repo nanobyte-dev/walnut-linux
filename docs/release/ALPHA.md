@@ -4,7 +4,7 @@
 
 Everything so far runs on one console and one LAN. The image has the builder's user and SSH key in
 it, plus netconsole IPs, a 1080p-only video mode and licensed game data. The apt repo is unsigned
-and LAN-only, and its `ps3` suite holds old Mojang and Quake data. The installers are developer
+and LAN-only, and it holds old Mojang and Quake data. The installers are developer
 tools, and there are no user docs.
 
 The goal is a first public alpha, **Walnut**, that a stranger can install, with:
@@ -75,7 +75,7 @@ The PC never builds ext4. It only uploads, which reuses `tools/ssdimg/stamp.py`'
 1. **Private config.** The LAN values move from `config.mk:110-120` into a gitignored `config.local.mk`. The `192.0.2.77` defaults go out of `stamp.py` and `bench-cam.sh`.
    - *Status: Done (b49bc44). `config.local.mk` gitignored, `config.local.mk.example` created, `tools/config-get.sh` added.*
 2. **`PROFILE=public` in `tools/build-image.sh`:**
-   - **Licensed data:** no `ps3-games-licensed`, no licensed debs in the flat repo, and the `ps3-licensed` probe at `build-image.sh:47-53` switched off (R: B3).
+   - **Licensed data:** no `ps3-games-licensed`, no licensed debs in the flat repo, and the licensed probe in the image script switched off (R: B3).
    - **Packages:** no debug kernel or debug ps3rsx. A public `ps3-games` without the data-less entries: classicube, quakespasm and yamagi-quake2 depend on licensed data (`packages/walnut/system/ps3-desktop/debian/control:40`).
    - **Accounts:** no `tibi`, no key, no NOPASSWD sudo, root locked (`customize.sh:32`), and the `build-image.sh:34` autologin user removed.
    - **Kernel arguments:** no netconsole and **no `video=`** (`packages/patched/kernel/linux/flavours/release.args`), so the video mode follows Petitboot's, which works on 720p/SD TVs (R: B9).
@@ -102,22 +102,22 @@ The PC never builds ext4. It only uploads, which reuses `tools/ssdimg/stamp.py`'
 1. **ClassiCube.** Split the source: engine and data. `gamedb/games/classicube/packages/classicube/package.conf`'s `COMPONENTS` hold Mojang's texpack and audio, which would otherwise ship as deb-src orig components and be downloaded on a CI runner.
    - *Status: Done (cced0cc, 35c2a3c). Engine source repacked `+dfsg` without console port assets and Mojang textures; data in `classicube-data`.*
 2. **Sources and the leak scan.** Source publishing excludes every licensed source: sauerbraten-nonfree-data, ps3-games-licensed, and the rct2, tyrian and quake data. The leak scan also checks source tarballs.
-   - *Status: Done (35c2a3c). The since-retired `aptly-publish.sh` and `repo-publish.sh` routed licensed sources to `ps3-licensed`, free sources leak-checked against licensed debs and `tools/licensed-files.txt` via `tools/leak-check.py`. Test suite `test_leak_check.py` integrated into `tools/run-tests.sh`.*
-3. **New aptly local repos** for `stable` and `testing`, never the tainted `ps3-main` or its `img-*` snapshots. (Built instead without a database: `apt-repo/walnut-repo.py`, M6. The LAN repository and its aptly state were retired on 2026-10-26.)
-   - *Status: Done (bff7a9d). Documented in `docs/PACKAGING.md`; `walnut-testing`, `walnut-stable`, `walnut-deps`, `walnut-licensed` never include legacy `ps3-main` or `img-*` snapshots.*
+   - *Status: Done (35c2a3c). The since-retired `aptly-publish.sh` and `repo-publish.sh` routed licensed sources to the licensed suite, free sources leak-checked against licensed debs and `tools/licensed-files.txt` via `tools/leak-check.py`. Test suite `test_leak_check.py` integrated into `tools/run-tests.sh`.*
+3. **New local repos** for `stable` and `testing`, never a tainted one. (Built without a database: `apt-repo/walnut-repo.py`, M6.)
+   - *Status: Done (bff7a9d). Documented in `docs/PACKAGING.md`; `walnut-testing`, `walnut-stable`, `walnut-deps`, `walnut-licensed` never include a tainted repository.*
 
 ### M4. walnut.nanobyte.dev: signed suites, sources, downloads
 
-1. **Keys.** The **stable key stays offline** on the PC, off any runner. A CI subkey signs `testing` only. The installer pins the fingerprint, and expiry and rotation are planned. (The aptly configuration this once referred to is gone with the LAN repository.)
+1. **Keys.** The **stable key stays offline** on the PC, off any runner. A CI subkey signs `testing` only. The installer pins the fingerprint, and expiry and rotation are planned.
 2. **The suites:**
-   - **`stable`:** only **promotes the exact tested binaries** from `testing` (an aptly copy or snapshot, no rebuild), with the user's approval (archive/RELEASE-CANDIDATES-2026-10-19.md, its first lines).
+   - **`stable`:** only **promotes the exact tested binaries** from `testing` (a copy, no rebuild), with the user's approval (archive/RELEASE-CANDIDATES-2026-10-19.md, its first lines).
    - **`testing`:** the newest 5 of each package.
    - **`licensed`:** behind basic auth, set up in the OVH "main-proxy" docker, HTTPS only.
 3. **Debian base and GPL.**
    - Extend the existing `deps` component (`make deps`) so the image's Debian packages come from our repo at the pinned snapshot, rather than live sid or rate-limited snapshot.debian.org.
    - Publish `deb-src` for ours and for the mirrored Debian packages (GPL source offer).
 4. **apt config.** `walnut-system` ships signed sources for `stable` (and opt-in `testing`). The `ps3.pref` pins (`o=PS3, n=ps3`) are updated to the new origin. The LAN sources move to a dev-only file.
-   - *Status: Done (2026-10-23). ps3-system ships `walnut.sources` (stable on, testing `Enabled: no`), both keyrings and `preferences.d/walnut` (o=Walnut); the LAN sources (`ps3-lan.*`) were for the dev image and `make deploy` only, and went with the LAN repository on 2026-10-26.*
+   - *Status: Done (2026-10-23). ps3-system ships `walnut.sources` (stable on, testing `Enabled: no`), both keyrings and `preferences.d/walnut` (o=Walnut).*
 
 **M4 status (2026-10-21):** walnut.nanobyte.dev is up on the OVH box (/data/nanobyte/Walnut, behind the main proxy and its *.nanobyte.dev certificate), set up by `make walnut-server` (servers/walnut.nanobyte.dev/deploy.sh):
 - `walnut-repo`: nginx with the site built in (`walnut-site:<id>`), serving www/apt, www/download and www/licensed (basic auth; the login is in the untracked config.local.mk). Noindex until the release.
@@ -125,7 +125,7 @@ The PC never builds ext4. It only uploads, which reuses `tools/ssdimg/stamp.py`'
 - `walnut-watch` (systemd path unit + 10 min timer, as the directory's owner): checks each upload against its manifest (uploaded last) and publishes it with no half-written moment: the site as a new image and container (back to the old one if it isn't healthy), a release directory in one rename, apt suites as new pool files then a dists generation switched by one symlink rename (old by-hash files carried over). Published files never change. Releases and apt suites must be signed by the archive key, `8FFE9D3FC1E24ADC470250BB57011432F8A98072` (ed25519, primary expires 2029-10-20, kept on the maintainer's PC; the signing subkey `AC79A36489EB7EE1970CB804270E74ED906C508E` expires 2027-10-21 and is renewed with `gpg --quick-set-expire`; public: apt-repo/keyrings/archive-keyring.gpg, installed as keys/archive-keyring.gpg, and walnut.nanobyte.dev/walnut-archive.asc): a release carries SHA256SUMS + SHA256SUMS.asc listing exactly its files; each InRelease is checked with gpgv and every index file against its signed hashes. No keyring on the server: nothing signed is published. Tests: `make walnut-server-test`.
 - Publishing: `servers/walnut.nanobyte.dev/walnut-upload.sh KIND ID DIR`; the site with `make walnut-site` or the GitHub workflow "Walnut site" (secret WALNUT_DEPLOY_KEY in the environment walnut-site).
 
-Next: the archive key (the user), then the walnut-testing and walnut-stable aptly repos, signed and uploaded as apt bundles; with keys/archive-keyring.gpg on the server the watcher refuses an InRelease not signed by it.
+Next: the archive key (the user), then the walnut-testing and walnut-stable repos, signed and uploaded as apt bundles; with keys/archive-keyring.gpg on the server the watcher refuses an InRelease not signed by it.
 
 ### M5. The PC installer (`system/installer/walnut-install`, pure Python 3)
 
@@ -137,7 +137,7 @@ Next: the archive key (the user), then the walnut-testing and walnut-stable aptl
 
 - **The runner** goes in a dedicated VM or on the OVH box, never this PC. Builds run `docker --privileged`, which makes a job root on the host, and this PC holds `backups/`, `~/.ssh` and the keys.
 - **Only `push` to main and `workflow_dispatch`;** no fork `pull_request` triggers.
-- **One aptly home** with a `concurrency:` group. The local `make publish` stops writing the public suites.
+- **One publish home** with a `concurrency:` group. The local `make publish` stops writing the public suites.
 - **Checkouts use `fetch-depth: 0`,** because `deb-version.sh` counts commits.
   - Path filters include the shared tooling, since a tooling change bumps every package's N.
   - ps3rsx-modules follows linux.

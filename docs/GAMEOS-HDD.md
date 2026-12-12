@@ -308,8 +308,8 @@ report.py tags `base@gdssd`, `base@gdssd+swssd`):
   empties the swaps first (`ps3-bench.sh quiet`).
 
 client.sh refuses a run whose arm isn't in place, and a plain run with binds or the SSD swap left
-over. The batch as planned (5 games x 3 arms x 3 rounds, about 3-4 hours, `tools/bench-cam.sh` as
-for every run):
+over. The batch as planned (5 games x 3 arms x 3 rounds, about 3-4 hours, with the screenshots
+of every run):
 
     STALLS=1 PERF_LOAD=1 ENVS="- GAMEDATA=ssd GAMEDATA=ssd+SWAP=ssd" /var/tmp/bench/harness/run.sh bench bananabread base 3
     STALLS=1 PERF_LOAD=1 ENVS="- GAMEDATA=ssd GAMEDATA=ssd+SWAP=ssd" /var/tmp/bench/harness/run.sh bench openarena gl2min 3
@@ -378,8 +378,8 @@ What it shows:
   113-165, USB 153-187, SSD + swap 81-168).
 - Excluded: `ps3-bench-20261018T230542Z-openarena-gl2min` (SSD arm, a key press at 195 s:
   interfered, its window 94 s), and a last OpenArena run at about 23:26Z (killed midway, its arm
-  reset under it; no run directory pulled). The 16 other runs have a picture (bench-cam photos at
-  60 and 150 s).
+  reset under it; no run directory pulled). The 16 other runs have a picture (photos from the
+  maintainer's webcam at 60 and 150 s).
 
 ## Phase B: the whole system on the SSD
 
@@ -457,7 +457,7 @@ All PC-side, commits fe191f7, df40afd, c9a7304 and 195498a; the guard's registra
   what may have been written, `reboot -f` and the USB entry to go back), the log's tail, and a
   busybox shell on each. `ps3ssd.break=1` gives a shell after the devices are made, before root is
   mounted.
-- **`ps3-boot` 0.498** (in ps3-dev, not stable): `ps3-update-kboot` appends the entries of
+- **`ps3-boot` 0.498** (a development build, not in stable): `ps3-update-kboot` appends the entries of
   `/etc/kboot.d/*.conf` as written, after the kernels' entries, so a kernel install or removal keeps
   them. Left out, as a comment in kboot.conf and a message: a label already taken, a line that isn't
   an entry or is a global (`default=` and the like), an entry whose image or `initrd=` is missing on
@@ -548,7 +548,7 @@ this boot ([Phase A's "every later boot" steps](#on-linux-us-with-the-users-go-w
        make initrd-ssd IMGMAP=build/tmp/ssdb/imgmap/ssdtest.map.json
        # prints the root as 15359 MiB and the swap as 1024 MiB, 513 extents
 
-3. The files and the new ps3-boot (0.498, the deb published to ps3-dev: sha256 001760a4...), from
+3. The files and the new ps3-boot (0.498, a development build: sha256 001760a4...), from
    the PC (not `make deploy`, which would publish and upgrade everything built locally):
 
        ssh tibi@192.0.2.77 'rm -rf /var/tmp/ssdb && mkdir -p /var/tmp/ssdb'
@@ -582,7 +582,7 @@ this boot ([Phase A's "every later boot" steps](#on-linux-us-with-the-users-go-w
    SSD root; picking a USB entry by hand switches back. With `quiet` the initramfs prints nothing
    on success; a failure is on the screen and, at kernel level 2, on netconsole (`make listen` on
    the PC) if the screen stays black.
-8. Checks after the first SSD boot (the webcam first: the desktop must show):
+8. Checks after the first SSD boot (the screen first: the desktop must show):
 
        findmnt / ; cat /run/ps3ssd/init.log     # /dev/mapper/ps3root ext4 rw; the recheck's seconds
        cat /sys/block/ps3vswap0/backing; swapon --show   # /dev/mapper/ps3swap; ps3vswap0 300, zram 100
@@ -599,7 +599,7 @@ this boot ([Phase A's "every later boot" steps](#on-linux-us-with-the-users-go-w
        xargs -a /var/lib/ps3ssd/packages-from-usb.txt sudo apt install -s --allow-downgrades | tail
        xargs -a /var/lib/ps3ssd/packages-from-usb.txt sudo apt install --allow-downgrades
 
-   A version no longer in any suite (ps3-dev keeps 5) fails by name: install that package's current
+   A version no longer in any suite fails by name: install that package's current
    version on both roots instead. Then `make bench-push` from the PC if bench changed since
    the copy. The same package versions on both roots are what makes their numbers comparable.
 
@@ -632,7 +632,7 @@ package on the SSD root.
 Scheduled ([TESTS.md](TESTS.md), "Next"; PLAN 1.14), needs the user for the reboots. Root can't
 move inside one boot, so this compares across boots: the one exception to same-boot baselines,
 made as small as possible. Boots alternate USB, SSD, USB, SSD (two of each), the same commands in
-the same order in every boot, `tools/bench-cam.sh` as always, the measurement protocol (desktop
+the same order in every boot, the screenshot check as always, the measurement protocol (desktop
 stopped, swap emptied, nothing deployed between the boots), the same package versions on both
 roots (step 9) and the same shader cache and bench state (copied by the install). In each boot:
 
@@ -847,7 +847,7 @@ disk (it is what boots today), and the initramfs builds the dm disk itself. The 
 | (b) dev_hdd1 (vfat) | **[inference]** likely: mounted ro, `/kboot.conf` or `/etc/kboot.conf` found, paths relative to it | kernel updates write GameOS's FAT from Linux; GameOS treats it as a cache and may clear it **[unverified]**; 2.6.30 vfat on GameOS's FAT not checked |
 | (c) a file on dev_hdd0 (UFS2) | **[inference]** no automatic boot: the mount without `ufstype=ufs2` fails | only by hand from the shell every boot (`mount -o ro,ufstype=ufs2`, then `kexec`); forgetting `ro` mounts dev_hdd0 read-write; changing Petitboot to do it means rewriting the OS area (flash), out |
 | (d1) a small /boot partition on the USB disk (ext2 or vfat, no journal) | **[inference]** yes, needs `/kboot.conf` at its root and paths relative to that partition | none new; removes the journal-replay write |
-| (d2) `http://` paths in kboot.conf | **[fact]** wget is there | boot depends on tibi-server and the network; no |
+| (d2) `http://` paths in kboot.conf | **[fact]** wget is there | boot depends on a server and the network; no |
 | (d3) ps3dd after a region reformat | **[inference]** yes, like the USB disk | the whole reformat route ([research/HDD-REGION.md](research/HDD-REGION.md)) |
 
 (b) is the way to drop the USB disk for good, with webMAN keeping a backup (next section). (d1) is a

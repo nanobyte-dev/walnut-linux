@@ -15,7 +15,7 @@ Related pages: [THERMAL.md](THERMAL.md) for temperatures and the fan, [GAMEOS-HD
 | SYSCON | SW2-301 (Sherwood family, NEC/Renesas 78K0R core, D79F0086, LQFP-128), firmware 1.11.0, patch 0832 |
 | OtherOS++ | xai_plugin "Install OtherOS": VFLASH regions resized, Petitboot (NOR image) in VFLASH region 5 |
 | Internal disk | an upgraded SSD, not the stock 2.5" HDD ([GAMEOS-HDD.md](GAMEOS-HDD.md) has the details) |
-| Screen | a Logitech BRIO webcam points at the monitor. HDMI capture is blocked by HDCP in the XMB |
+| Screen | the maintainer's console has a Logitech BRIO webcam pointed at the monitor (a contributor's setup needs none: the screenshots from the harness are the picture check). HDMI capture is blocked by HDCP in the XMB |
 | USB disk | AXAGON adapter, JMicron JMS567 (152d:0567): Bulk-Only Transport only, at USB 2 speed, queue depth 1 |
 
 The SSD matters for two reasons. Results measured with the root on it (`root=/dev/mapper/ps3root` in `bench.txt`) are better on disk-bound phases than a stock console would see ([TESTS.md](TESTS.md)). And on a NOR console part of the firmware lives on the internal disk (below), so a disk swap is not just a storage change.
@@ -68,7 +68,7 @@ The rules behind this, summarized from [RULES.md](RULES.md#ps3-safety): no perma
 **Observing.**
 
 - netconsole: `make listen`.
-- The BRIO webcam: `tools/webcam-grab.sh`, only when the user is not using it. `tools/bench-cam.sh` takes photos 30 s and 60 s into every bench run; `tools/webcam-audio.sh` records from the camera's microphone (off until the user says the room is free).
+- The maintainer's own BRIO webcam, which no contributor needs: `tools/webcam-grab.sh` photographs the screen, only when nobody is using the console. `tools/bench-cam.sh` takes photos 30 s and 60 s into every bench run; `tools/webcam-audio.sh` records from the camera's microphone (off until the maintainer says the room is free). Everyone else checks the picture from the screenshots a run saves (`make bench-pull`, `bench/analysis/shots.py`).
 - fps: `GALLIUM_HUD=fps GALLIUM_HUD_VISIBLE=false GALLIUM_HUD_DUMP_DIR=/tmp/hud`.
 - Blocked threads: sample `/proc/<pid>/task/*/stack`.
 

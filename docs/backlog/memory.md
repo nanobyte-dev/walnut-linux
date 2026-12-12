@@ -177,7 +177,7 @@ host, -20 MB in batch 17) and cube2 0011 (world normals as shorts). Left in [Ban
 (`grassvert.bounds`, GL_BYTE in a GART stream buffer: a per-draw conversion but no copy) and the
 edit-mode prefab preview; elsewhere, float vertex data in any engine.
 
-- **Payoff:** low-medium. **Effort:** M per engine. **Risk:** low (wrong fetches show on the webcam).
+- **Payoff:** low-medium. **Effort:** M per engine. **Risk:** low (wrong fetches show in a screenshot).
 - **Needs:** host, PS3. **Status:** never tried beyond the patches named.
 - **Source:** PLAN 3.9; [archive/GAME-PLAN.md, "Next phase"](../archive/GAME-PLAN.md#next-phase-from-playable-to-good); [archive/MEMORY.md, "Proposed, not implemented"](../archive/MEMORY.md#proposed-not-implemented).
 

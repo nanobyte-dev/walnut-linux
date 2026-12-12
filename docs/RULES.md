@@ -382,8 +382,8 @@ can't be rewritten.
 
 ### The message
 
-A subject line of at most 72 characters (no hook checks the length yet) that says what changed, then a blank line and the detail in the
-body: why, what was measured, what is left.
+A subject line of at most 72 characters that says what changed (no hook checks the length, so count),
+then a blank line and the detail in the body: why, what was measured, what is left.
 
 No AI attribution lines: no `Co-Authored-By:` naming an AI, no session links, no "Generated with". The
 commit-msg hook strips them, and the maintainer's push to `main` refuses them. The author is the person who sends the

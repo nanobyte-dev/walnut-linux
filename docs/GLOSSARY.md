@@ -60,7 +60,7 @@ in the docs: [report it](start/report-a-problem.md).
 - **libspeq**: our library for running jobs on the SPEs (DXT encoding, fluidsynth's voice DSP, skinning; [SPU.md](SPU.md)).
 - **the kicker**: a stopgap that woke PPE thread 1 every 10 ms (`ps3-kick`, the bench's `WAKER=10`, rows tagged `wkkick10`) so the lost decrementer couldn't stall it. Not needed with local/0009.
 - **Phase A, Phase B**: the SSD disk-image test drive. Phase A puts game data and the swap spill in an image file on dev_hdd0; Phase B boots the whole system from it ([GAMEOS-HDD.md](GAMEOS-HDD.md)).
-- **the lease**: `tools/ps3 lock`, the PC-side claim that one person or agent is driving a PS3; everyone else waits for `tools/ps3 unlock` (or the lease's expiry).
+- **the lease**: `tools/ps3 lock`, a file on the PC that says one person or agent is driving a PS3; the tools of the same account on the same PC wait for `tools/ps3 unlock` (or the lease's expiry). It knows nothing of other PCs or a plain `ssh`.
 - **deploy**: `make deploy`, which installs the packages you built on your PC onto your PS3 through an SSH tunnel; `ONLY=1` installs just the ones you name ([PACKAGING.md](PACKAGING.md)).
 
 ## Measuring

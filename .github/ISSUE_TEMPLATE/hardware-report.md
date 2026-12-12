@@ -22,6 +22,6 @@ labels: 'hardware'
 
 
 ### Walnut Bug Report
-<!-- Please run `walnut-bugreport` on your PS3 and attach or paste the generated walnut-bugreport-*.txt file below.
+<!-- Please run `sudo walnut-bugreport` on your PS3 and attach or paste the generated walnut-bugreport-*.txt file below.
      The tool automatically redacts local IP addresses, MAC addresses, hostnames, and user names in paths. -->
 

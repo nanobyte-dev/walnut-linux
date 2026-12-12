@@ -639,7 +639,7 @@ about the off arm's `shc_miss_ms` less the on arm's `shc_hit_ms`); `shc_tgsi_hit
 hits after the prime; misses mean the NIR differs between runs, worth a look); `shc_vp_miss` (variants
 met for the first time); `stalls_warm` (programs first used in the warm-up: their translation is a
 hitch the cache removes); `shadercache_kb` (the nv30 entries' size). Check game.log for "failed to
-compile" lines and the webcam for wrong rendering: a hit gives the bytes a translation gives, so any
+compile" lines and the screenshots for wrong rendering: a hit gives the bytes a translation gives, so any
 difference is a bug.
 
 ## Load-time decoders and linking
@@ -763,7 +763,7 @@ runs libpng's 37 tests (pngtest, pngstest, pngunknown, pngimage over the whole p
 
 Batch ssdroot6 (2026-10-19 16:51-18:10Z, kernel .472, SSD root, Mesa ps3.545~dev): libpng 1.6.59
 +ps3.560 against Debian's copy (`LDPATH=/var/tmp/ps3-bench/stock-png`), zlib-ng on both arms,
-rotated, webcam picture right in every run.
+rotated, picture right in every run.
 
 | Run (n per arm) | stock libpng | ours | Change |
 |---|---|---|---|
@@ -919,7 +919,7 @@ it. All are fixed for new runs.
   started the window (the recipe now starts it at the title game's load, `-d sl=1`), and its survey
   prompt covered the title game (answered in its config). [dsda-doom](../gamedb/games/dsda-doom/)'s window never started because its
   `LOAD_MARK` lines never print (fixed in 6a59892: `Playing demo:`). In all three the result's perf
-  line said `window never enabled` or the HUD stopped early. Check every profiled run's webcam photos
+  line said `window never enabled` or the HUD stopped early. Check every profiled run's screenshots
   and its perf line.
 - The batch's perf.data re-processed with the fixed perf-post.sh and the PS3's perf under qemu-user
   matches the PC reader's numbers: every sample collapsed (OpenArena 57510), the class shares equal to

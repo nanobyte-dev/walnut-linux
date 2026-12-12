@@ -69,8 +69,8 @@ functions).
 
 ### Runs used and left out
 
-The run list was `build/tmp/prof-runs.txt` (ephemeral). Webcam photos (60 s and 150 s into each run)
-were checked for every run:
+The run list was `build/tmp/prof-runs.txt` (ephemeral). The picture (60 s and 150 s into each run)
+was checked for every run:
 
 | Run | Picture | Used |
 |---|---|---|
@@ -592,7 +592,7 @@ deb builder's cross compiler under qemu-ppc64.
 
 0041 and 0042 were dropped on 2026-10-31 on these numbers; what follows is why.
 
-Each switch against the unset default in the same boot, rotated, webcam picture right in every run,
+Each switch against the unset default in the same boot, rotated, picture right in every run,
 interfered runs left out (kernel .472, SSD root, Mesa ps3.545~dev, 0043 not used). First x2-x3 on the
 game whose profile promised the most (batches ssdroot6 and ssdroot7, 2026-10-19), then x5 where that
 looked like a gain (ssdroot9) and on other games (ssdroot11, 2026-10-20).
@@ -804,7 +804,7 @@ Install the Mesa, game and module debs the usual way (`make deploy`), then `make
 report.py shows `base@translate_lut0`, `base@query_wait0`, `base@staging_pool16`). Tokens
 `PS3RSX_NAME=V` write the value to `/sys/module/ps3rsx/parameters/name` for that run and put the old
 one back after it (`sudo -n`; bench.txt gets `kparam=`, report.py shows `base@rsx_shadow_fast1`).
-selftest.py covers the tokens. Same boot, interleaved, desktop stopped, webcam photos checked (wrong
+selftest.py covers the tokens. Same boot, interleaved, desktop stopped, picture checked (wrong
 pixels from 0033 would show as lighting or shading differences on [BananaBread](../gamedb/games/bananabread/)'s and [QuakeSpasm](../gamedb/games/quakespasm/)'s
 models; look for missing or flickering minimap dots and sprites with [X-Moto](../gamedb/games/xmoto/)'s stream):
 

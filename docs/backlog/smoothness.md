@@ -43,7 +43,7 @@ W 5-8 s, OpenArena L 6-8 and W 6-9, Luanti L 9-12, SuperTuxKart L 10-13 and W 3-
 - **Source:** PLAN 1.14; [archive/GAMEOS-HDD.md, "The benchmark: USB root against SSD root"](../archive/GAMEOS-HDD.md#the-benchmark-usb-root-against-ssd-root).
 
 **To start.** Boots alternate USB, SSD, USB, SSD, with the same commands in the same order in each
-boot, the measurement protocol, `tools/bench-cam.sh` on the PC, the same package versions on both
+boot, the measurement protocol, the screenshot check, the same package versions on both
 roots, nothing deployed between the boots:
 
     STALLS=1 PERF_LOAD=1 /var/tmp/bench/harness/run.sh bench bananabread base 3

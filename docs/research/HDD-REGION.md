@@ -271,7 +271,7 @@ otherwise). Every Linux session ends with the boot flag back on GameOS, as alway
 | U7 | U | `sh create_hdd_region.sh` from a USB stick (W provides it, sha256 checked, plus a wrapper that refuses unless there are 3 regions and 8-128 GiB free); reboot to Petitboot | `ps3dd` appears with 46137320 sectors | 10 min |
 | W3 | W | Kernel change 1 and the udev rule (change 2) deployed and booted from USB first | GameOS regions show `ro 1` in `lsblk` | before U7's reboot into Linux; host work 1-2 h |
 | W4 | W | `make ssd-root`: partition, mkfs, root and state, fstab, kboot.conf (writes only `ps3dd`) | Guards pass | 30-45 min |
-| U8 | U | Petitboot: boot the SSD entry | Desktop up, picture on the webcam | 10 min |
+| U8 | U | Petitboot: boot the SSD entry | Desktop up, picture on the screen | 10 min |
 | W5 | W | Checks: `findmnt /` on `ps3dd1`, swap on `ps3dd2` behind the VRAM swap, `dmesg` clean, `ps3-gameos-mount` still mounts hdd0 read-only | | 15 min |
 | U9 | U | Back to GameOS: Backup Utility > Restore, webMAN-MOD reinstall (fan mode SYSCON), CFW folders back, a few games and saves tried | Saves and licences work | 2-3 h [estimate] |
 

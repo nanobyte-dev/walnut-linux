@@ -588,7 +588,7 @@ with the stop file. What counts, each a `!` line in the run's `interference.log`
 Exempt, recorded as `-` lines: the bench's own evemu keyboards (uinput devices under
 `/devices/virtual/input/` whose `/dev/uinput` is held by `evemu-device`; they carry the real
 receiver's name "Logitech USB Receiver", so the name can't tell them apart), and
-`tools/bench-cam.sh`'s watcher (it runs as `exec -a bench-cam-loop bash -c ...`, so argv[0] is exactly `bench-cam-loop`; it
+the maintainer's `tools/bench-cam.sh` watcher (it runs as `exec -a bench-cam-loop bash -c ...`, so argv[0] is exactly `bench-cam-loop`; it
 and its session are exempt). XTEST (`xkeys.py`) makes no kernel input event at all, so nothing is
 seen. System services' and the user manager's new processes are listed under `info`.
 
@@ -647,7 +647,7 @@ each such line is a mouse button pressed in the game. Run over the 339 pulled di
 | 20261018T094136Z-luanti-lean | 72 actions: 11 digs in the warm-up, 30 digs and 31 activates in the window | the same row: lean |
 | 20261018T094600Z-luanti-tradeoff | 3 activates at 109 s, in the window | the same row: tradeoff |
 
-The lean run's webcam photos confirm it: at 60 s the dig crack and the raised hand are on screen and
+The lean run's pictures confirm it: at 60 s the dig crack and the raised hand are on screen and
 the hotbar holds a block; at 150 s five blocks sit in the hotbar while the view points at the sky.
 Clean runs have an empty hotbar and no hand. The clean re-runs (results row 67, commit 6880c07) then
 settled the Luanti comparison: base 1.5 and 2.1 s of gameplay stalls, cliunload worse at 3.8 and
@@ -681,12 +681,12 @@ webMAN fan on SYSCON.
    only `-` lines in the log apart from the X server's two expected VT lines
    (`VT 8 -> 1 (the X server takes its VT)`, `VT 1 -> 8 (... after the game)`).
 3. During a run, `ssh ps3 true` from the PC: counted as a login (session N, sshd from 198.51.100.45).
-   With `tools/bench-cam.sh` running for the batch, its watcher shows only as `exempt` in the info
+   With the maintainer's `tools/bench-cam.sh` running for the batch, its watcher shows only as `exempt` in the info
    line.
 4. `run.sh smoke armagetronad` (the evemu keyboard): `DEVADD ... (the bench's virtual device ...)`
    as a `-` line, no interference from its key presses.
 5. The TV shows the BENCHMARK RUNNING screen while the desktop is stopped and between runs, the game
-   during the run, and the desktop after `ps3-bench.sh desktop` (webcam).
+   during the run, and the desktop after `ps3-bench.sh desktop` (a look at the screen).
 6. Move the mouse briefly: a `- ... MOUSE ... bump` line, not counted. Move it for 3 s: counted.
 
 ## What the kernel and the driver could add

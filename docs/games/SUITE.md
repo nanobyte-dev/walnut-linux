@@ -236,10 +236,11 @@ back to GameOS at the end. For bench runs:
   are interference: disk, swap-ins); `ps3-bench.sh` holds a lock in `/dev/shm` (a reboot clears it).
 - Long batches start under `nohup` or `systemd-run --user`, so a dropped SSH connection doesn't end
   them. The picture check is the screenshots ([below](#screenshots)): look at each run's sheet before
-  trusting it. `tools/bench-cam.sh` on the PC still photographs the TV 30 s and 60 s into every run
-  over one SSH connection, for the TV itself (the HDMI output, a frozen console) and the sound clips
-  (`tools/bench-audio.sh`). (The first watcher opened an SSH connection every 5 s and slowed the runs
-  it watched: load average 5 at idle. Those runs of 2026-10-17 13:05-14:50 UTC were discarded.)
+  trusting it. On the maintainer's own PC, `tools/bench-cam.sh` also photographs the TV 30 s and 60 s into every
+  run over one SSH connection, for the TV itself (the HDMI output, a frozen console), and
+  `tools/bench-audio.sh` records the sound clips. They need the maintainer's webcam: a contributor
+  skips them. (The first watcher opened an SSH connection every 5 s and slowed the runs it watched:
+  load average 5 at idle. Those runs of 2026-10-17 13:05-14:50 UTC were discarded.)
 - A graph exception ends the session: only a console reboot clears the RSX, and the user goes back
   through Petitboot. Within a session the riskiest game goes last. After a wedge, don't run
   `ps3-bench.sh desktop` (it starts X on the wedged RSX). Each game's config backups are on disk
@@ -610,7 +611,7 @@ against a pretend card (`packages/walnut/tools/ps3-gpu-tools/tests/xrun-pacer.c`
 
 ## Screenshots
 
-The picture check since 2026-10-20 (the user: "We won't need the camera if this works"). The PS3
+The picture check is a screenshot sheet. The PS3
 captures its own screen during a run, the PC runs the same recipe and captures its own at the same
 point of the game, and a sheet puts the two side by side. The judge is a person or an agent looking at
 the sheet: missing textures, a dark or flat 3D view, text that isn't drawn, wrong colours. It is not a

@@ -146,7 +146,7 @@ non-ps3rsx modules) because of three per-module costs. A model computed from the
 | `CONFIG_INET_TABLE_PERTURB_ORDER` (net/ipv4/Kconfig:405, needs `EXPERT`, which we have) | 8 in release; 16 in debug ("Table-perturb hash table entries: 65536 (262144 bytes)") | | **255K** (runtime, zeroed pages) |
 | TCP ehash/bind, UDP, IP idents, futex | 16K + 64K + 8K + 32K + 64K | no knob worth using (`thash_entries=` could save ~60K) | - |
 | Log buffer | `LOG_BUF_SHIFT`=16 in release (288K), 17 in debug (576K) | 15 (144K). The PS3's whole `dmesg` after 34 min was 43K (561 lines) incl. an oops; netconsole and journald catch the rest | 144K more |
-| `vm.min_free_kbytes` | 8192 (system/image/customize.sh:167); the kernel default for this RAM is ~1.7 MB | leave it: it is a stall guard, not waste (two hangs without it) | - |
+| `vm.min_free_kbytes` | 8192 (ps3-system's `60-ps3-memory.conf`); the kernel default for this RAM is ~1.7 MB | leave it: it is a stall guard, not waste (two hangs without it) | - |
 | `THREAD_SHIFT` | 14 | 13 would give back ~1.2 MB of the 2.4 MB of stacks, but ppc64 ELFv1 frames are big and root-on-USB plus NFS plus swap paths are deep | not advised |
 
 The boot arguments both flavours ship (`packages/patched/kernel/linux/flavours/release.args`, `debug.args`) start with
@@ -205,7 +205,7 @@ against 21.2 MB. The release kernel .472 reads 222716 kB.
 | 2 | Console at 720p: `ps3fb=5M`, `mode:131` | **4 MB** (computed) | the output becomes 720p for X as well | boot args | open: the user's decision (D2) |
 | 3 | `# CONFIG_KALLSYMS_ALL is not set` | **1.0 MB** image + **0.64 MB** modules (measured + modelled) | low: oopses still show function names; data symbols disappear | kernel config | **done**, release |
 | 4 | Drop IPV6, IO_URING, QUOTA, KEXEC, HUGETLBFS; `NFS_V4=m` | **1.0 MB** (measured, variant) | low-medium: some userspace may expect IPv6 sockets or io_uring (libraries fall back). NFS root (v3) stays. Nothing uses our kexec (netboot kexec runs in Petitboot's kernel) | kernel config | **done**, release |
-| 5 | Rootfs: stop zram once ps3vswap is up | 1.5 MB table (vmalloc `disksize_store`, 384M x 16 B) plus its compressed pages | low | system/image/customize.sh:97-107 | not done: system trims wait ([RULES.md](RULES.md#memory-trims) "Memory trims"); backlog |
+| 5 | Rootfs: stop zram once ps3vswap is up | 1.5 MB table (vmalloc `disksize_store`, 384M x 16 B) plus its compressed pages | low | ps3-system's `ps3-swap` | not done: system trims wait ([RULES.md](RULES.md#memory-trims) "Memory trims"); backlog |
 | 6 | Rootfs: seccomp filters from systemd units, 126 BPF programs x 8K in vmalloc | 1.0 MB (`/proc/vmallocinfo`) | low: drop `SystemCallFilter=` on resident services, or `SECCOMP=n` | rootfs / kernel | not done, as row 5; backlog |
 | 7 | Keep `cfg80211` from loading (`install cfg80211 /bin/false`); find who loads it first | 483K (refcount 0) | low; a USB Wi-Fi stick would stop working | rootfs | not done, as row 5; backlog |
 | 8 | `LOG_BUF_SHIFT=16` (15 if you trust netconsole) | 288K (432K) | low | kernel config | **done** (16), release |
@@ -350,7 +350,7 @@ retry backoff, takeover after shutdown) are in the patch.
 ### PS3 checks
 
 On kernel .472 or later, already installed and the default, so no netboot and no new kernel is
-needed. Same boot for the A/B (the runtime switch), the user not at the PS3, a webcam photo for
+needed. Same boot for the A/B (the runtime switch), the user not at the PS3, a screenshot or a look at the screen for
 every "console visible" step. Values: `grep -E 'MemTotal|MemFree|MemAvailable|CmaFree'
 /proc/meminfo` and `dmesg | grep ps3fb`. Nothing of this has run yet.
 
@@ -374,7 +374,7 @@ every "console visible" step. Values: `grep -E 'MemTotal|MemFree|MemAvailable|Cm
 7. ps3rsx unload with X stopped, then reload and start X again: release and return still work.
 8. Games: the 5-10 game suite with the switch on against off in the same boot: `MemAvailable`
    during play +8 MB, fps unchanged (ps3fbd is idle in games anyway), less swap. The measurement
-   rules apply (desktop stopped, 60 s warm-up, 120 s window, webcam).
+   rules apply (desktop stopped, 60 s warm-up, 120 s window, screenshot check).
 9. Reboot and power off from X with the console released: clean (netconsole shows no lv1 errors).
 10. Panic, only with the user's OK (it needs the power button): `echo c > /proc/sysrq-trigger` from
     X with the console released: the screen shows nothing (as before), netconsole has the oops, no

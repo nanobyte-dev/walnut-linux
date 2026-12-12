@@ -53,8 +53,8 @@ config does.) No KVM options are set.
 **Userland.** debian-ports still builds both: `https://deb.debian.org/debian-ports/dists/unstable/Release`
 (fetched 2026-10-19) lists `powerpc` and `ppc64`; both Packages files were regenerated today; libc6
 2.43-7, libsdl2-2.0-0 2.32.74+ds-1 and libgtk-3-0t64 3.24.52-3 are the same version on both and
-`Multi-Arch: same`. So `dpkg --add-architecture powerpc` is possible, but our own ps3 apt repo
-(aptly) carries rebuilt ppc64 libs; a `Multi-Arch: same` libc6 must match versions, so the cleaner test is
+`Multi-Arch: same`. So `dpkg --add-architecture powerpc` is possible, but our own apt repo
+carries rebuilt ppc64 libs; a `Multi-Arch: same` libc6 must match versions, so the cleaner test is
 a **separate 32-bit debootstrap chroot** (`debootstrap --arch=powerpc sid ... https://deb.debian.org/debian-ports`),
 bind-mounting `/tmp/.X11-unix`, `/dev/snd`, using the PS3's X server. The chroot can be built on the
 x86 build host (qemu-user) like our other chroots; testing needs the PS3. Needs libsdl2:powerpc, libgtk-3

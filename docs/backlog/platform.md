@@ -326,7 +326,7 @@ they ship.
 
 - **P1, small items.** Close the open small ones: three missing CI skips, delete dead scripts
   (`walnut-net-kick.sh`, the stick diagnostics, `baseline-check.py`, `bench-import.py`,
-  `ps3-sm-temp.sh --raw`), fix stale doc paths and `build/aptly` mentions, one `changelog()` function
+  `ps3-sm-temp.sh --raw`), fix stale doc paths, one `changelog()` function
   in deb-prepare.sh. Effort hours. Only the ps3-sm-temp.sh change rebuilds a PS3 package, and it
   removes code.
 - **P4, shell rules.** Write short rules (strictness, a `main "$@"` ending, 120-column lines, no
@@ -457,7 +457,7 @@ Rank 68. A public host, signing and a published key, mirrors.
 
 - **Effort:** M. **Needs:** host, the user. **Status:** done except mirrors: walnut.nanobyte.dev
   (2026-10-21), signed, built by CI; licensed content in its password-protected `licensed` suite
-  (docs/PACKAGING.md); the LAN repository on tibi-server was retired on 2026-10-26. **Source:** PLAN 5.2.
+  (docs/PACKAGING.md). **Source:** PLAN 5.2.
 
 ### End-user docs
 

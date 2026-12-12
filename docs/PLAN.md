@@ -57,8 +57,7 @@ The whole stack is built and packaged: the kernel (6.12 LTS with the OtherOS++ p
 driver, Mesa nv30, the SPU toolchain and libspeq, the desktop with game mode, the splash, our apt
 repository. Walnut 0.1.0 (2026-10-23, kernel `6.12.111+ps3.751`) is on walnut.nanobyte.dev's stable
 suite, released through CI (docs/release/ALPHA.md); testing carries newer builds (kernel
-`6.12.115+ps3.1554`, booted on the PS3 on 2026-11-15 and 11-16). The LAN repository the first builds
-waited in was retired on 2026-10-26 (docs/PACKAGING.md).
+`6.12.115+ps3.1554`, booted on the PS3 on 2026-11-15 and 11-16).
 
 What limits the games, in order: RAM (about 217 MB reach Linux), then the PPE (the driver stack
 takes 30-55% of a game's CPU), then the disk. The RSX and the SPEs have headroom. What the first rounds
@@ -201,7 +200,7 @@ Everything meant for other users. Nothing here is published without the user's O
 | # | Item | Status | Where |
 |---|---|---|---|
 | 5.1 | Stable publish of the release, then a written release process | done: Walnut 0.1.0 went to stable on 2026-10-23 through CI (the release process is in [release/ALPHA.md](release/ALPHA.md) and [PACKAGING.md](PACKAGING.md)) | [release/ALPHA.md](release/ALPHA.md) |
-| 5.2 | A repository for others: a public host, signing and a published key, mirrors; licensed data only for the owner | done: walnut.nanobyte.dev (2026-10-21; signed suites built by CI, the licensed suite password-protected, published from the PC); the old LAN repository retired 2026-10-26; mirrors not done | [backlog/platform.md](backlog/platform.md) |
+| 5.2 | A repository for others: a public host, signing and a published key, mirrors; licensed data only for the owner | done: walnut.nanobyte.dev (2026-10-21; signed suites built by CI, the licensed suite password-protected, published from the PC); mirrors not done | [backlog/platform.md](backlog/platform.md) |
 | 5.3 | The installer (GameOS app design), `make iso`, `make disk-image`, first-boot assumptions | designed, not built | [backlog/platform.md](backlog/platform.md), [GAMEOS-HDD.md](GAMEOS-HDD.md) |
 | 5.4 | Image rebuild and a reimage of the USB disk | done: the release image is built by CI (`release-image.yml`; 0.1.0 is 981 MB) and this console boots Walnut from dev_hdd1 | [release/ALPHA.md](release/ALPHA.md), [IMAGE-DIFF.md](IMAGE-DIFF.md) |
 | 5.5 | End-user docs: booting through Petitboot (the fan and boot-flag steps), game mode and its keys, which games work, licensed data, OtherOS++ safety | open | [backlog/platform.md](backlog/platform.md) |
@@ -241,4 +240,4 @@ The base system and toolchain decisions and the build setup are in [PACKAGING.md
 The console, the test loop and its gotchas are in [CONSOLE.md](CONSOLE.md). The open questions
 each became a stage item above. The plan as it stood before 2026-10-19, with its dated history,
 work queue and older numbers, is [archive/PLAN.md](archive/PLAN.md); the original wish list is
-`backlog.txt`.
+[archive/backlog.txt](archive/backlog.txt).

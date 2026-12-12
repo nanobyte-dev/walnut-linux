@@ -582,7 +582,7 @@ flags or syscon. None of 1-4 and 6-8 has run; item 5 depends on the GPU path, wh
    softpipe; the divider (0x1fc0) only after a raw-command probe (`rsx-tri` variant):
    - per-instance colour with DIVIDE and frequency = 3;
    - one draw of 3 × 4 vertices;
-   - check four distinct triangles with the webcam/readback.
+   - check four distinct triangles on the screen or by readback.
 8. **VTF**: first harden the validator (0x900-0x91c checks); then an `rsx-tri` variant sampling
    an RGBA32F 4×4 texture in the vertex program; then the Mesa work.
 

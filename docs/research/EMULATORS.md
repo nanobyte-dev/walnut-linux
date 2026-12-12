@@ -16,7 +16,7 @@ Speed estimates are guesses from the PPE (in-order, ~P4-class at best), not meas
 | 6 | Stella 7.0 | yes | try now | SDL2 renderer, 2600 trivial for the CPU. Needs ROMs. |
 | 7 | Hatari 2.6.1 | yes | try now | Atari ST; needs a TOS or EmuTOS image (emutos not in the ports index). Light. |
 | 8 | openMSX 21.0 | yes (+ cbios free BIOS, openmsx-data) | try now | C-BIOS boots without a user BIOS; software needed. Moderate CPU. |
-| 9 | Fuse 1.10 (fuse-emulator-sdl) | yes; spectrum-roms is non-free (enable ps3-licensed) | try now | Spectrum, trivial CPU load. |
+| 9 | Fuse 1.10 (fuse-emulator-sdl) | yes; spectrum-roms is non-free (enable the licensed suite) | try now | Spectrum, trivial CPU load. |
 | 10 | DOSBox 0.74-3 / DOSBox-X 2026.08 | yes | try now | DOSBox 0.74 has no dynarec on ppc64 (core=normal): 486-class games at best; DOSBox-X heavier. Free content: DOS shareware. |
 | 11 | FS-UAE 3.2.35 | yes | try (needs Kickstart ROM from user) | PPC JIT not used on ppc64; 68000 interpreter in C is ok for OCS games on this PPE. |
 | 12 | DeSmuME 0.9.13 | desmume + libretro-desmume | try later | Software 3D renderer works without GL 3; interpreter only (JIT x86/ARM): many DS games under full speed. melonDS not in Debian ports (software renderer exists, OpenGL renderer wants GL 3.2). |

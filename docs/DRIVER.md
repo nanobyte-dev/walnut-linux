@@ -260,7 +260,7 @@ One more PS3 rule lives in `nv30_miptree.c`: the scanout pitch is only 64-byte a
 - `rsxdrm-info`: GETPARAM, NVIF, `drmdevice`.
 - `rsxdrm-smoke nop|m2mf|clear|tri|fence|reload|quirks|flip|gart`. `fence` runs about 10,000 iterations of a 0x1d70 release followed by a ref wait, then checks the label had landed when ref arrived (Mesa's fence order). `reload` runs 20 rmmod/insmod cycles. `quirks` covers the M2MF NOP, RT_ENABLE values outside libgcm's set, and vertex format type 0. `flip` flips both heads to an offset in our `drm_mm` range and then to one at 224 to 254 MB.
 
-Results are checked by readback, and by webcam (`tools/webcam-grab.sh`) after a flip.
+Results are checked by readback, and after a flip by a screenshot or by looking at the screen.
 
 On the PC, `packages/walnut/drivers/ps3rsx/test/mesa-shim/` runs our ppc64 Mesa under qemu with Mesa's nouveau drm-shim answering like ps3rsx, and writes every push a GL program submits to a file (`run.sh`, `decode.py` names the methods): the way to see what Mesa sends for a program without the PS3. `player.c` there runs mpv's renderer through libmpv, `browser.sh` Badwolf with GPU compositing (each process's pushes to its own file); any other program runs the same way under `run.sh DIR run OUT 'command'`. The shim also runs ps3rsx's validator over every submit and answers like ps3rsx (`ps3val.c`): `-ECANCELED` to a Mesa that asked for `PS3_RECOVER`, else -EINVAL and -EIO; `OUT.gpu` holds what would reach the GPU and `OUT.log` the verdicts. `PS3SHIM_REJECT=N[,N]` rejects those submits as if a push in each were bad, to watch Mesa recover; `PS3SHIM_RECOVER=0` answers like an older ps3rsx. Under the shim mpv stops after its 8th frame, with or without validation, so 8 frames is what a run can show. `capture-stats.py` lists what a capture asks of the RSX (methods, texture and render target formats, sizes and alignments at each draw, M2MF copies), to read against the known-bad list. The validator's fixtures come from it.
 
@@ -272,12 +272,12 @@ The plan had six phases. All passed on the day.
 
 | Phase | Done when | Outcome |
 |---|---|---|
-| 1. Kernel (one batched rebuild, one reboot) | boots, existing tools still draw, the GART and second context come from the kernel, takeover and release leave the console intact | Done, rechecked with `packages/walnut/tools/ps3-gpu-tools/scripts/phase1-check.sh`: GART reserved, `rsx-probe` draws, takeover refuses direct GPU access, the console redraws after release (webcam). Kernel patches local/0004, 0005, 0006 |
-| 2. `ps3rsx` render driver | `rsxdrm-smoke` passes every subtest with no wedge, a triangle drawn through the driver shows on screen | Done. Triangles show on screen (kmscube, glxgears, webcam); the validator rejects vertex format type 0, which wedges the RSX |
+| 1. Kernel (one batched rebuild, one reboot) | boots, existing tools still draw, the GART and second context come from the kernel, takeover and release leave the console intact | Done, rechecked with `packages/walnut/tools/ps3-gpu-tools/scripts/phase1-check.sh`: GART reserved, `rsx-probe` draws, takeover refuses direct GPU access, the console redraws after release (looked at on the screen). Kernel patches local/0004, 0005, 0006 |
+| 2. `ps3rsx` render driver | `rsxdrm-smoke` passes every subtest with no wedge, a triangle drawn through the driver shows on screen | Done. Triangles show on screen (kmscube, glxgears, seen on the screen); the validator rejects vertex format type 0, which wedges the RSX |
 | 3. Mesa patch, offscreen GL | offscreen gears matches softpipe, no channel off by more than 1 (the RSX interpolates colours slightly differently; agreed 2026-10-14) | Done. egl-clear, egl-tex and egl-short are byte-identical. egl-tri: 89 of 12288 bytes 1 lower. egl-gears: 282 of 196608 bytes 1 lower, nothing more. That is the hardware's attribute interpolation (about ±0.03 of an 8-bit step), seen only where the exact value lies just above a rounding midpoint |
 | 4. Software context switch | two interleaved GL processes render correctly | Done. Three concurrent GL processes give the same images as solo runs (`rsx-suite.sh multi`) |
-| 5. KMS | `kmscube` runs (webcam) | Done. modetest colour bars and kmscube at 60 fps |
-| 6. Xorg and glxgears | glxgears runs in Xorg on the RSX | Done. Xorg modesetting with glamor on NV47; `glxinfo -B` reports NV47 with direct rendering; glxgears at 60 fps (`xwd`, webcam) |
+| 5. KMS | `kmscube` runs (seen on the screen) | Done. modetest colour bars and kmscube at 60 fps |
+| 6. Xorg and glxgears | glxgears runs in Xorg on the RSX | Done. Xorg modesetting with glamor on NV47; `glxinfo -B` reports NV47 with direct rendering; glxgears at 60 fps (`xwd`) |
 
 Two details of phase 3: the colour is exported from fp32 registers (patch 0008; the fp16 export gave 2193 differing bytes in gears), and the softpipe reference uses 24-bit depth like the PS3, because with Z16 four silhouette pixels resolved their depth tie differently.
 

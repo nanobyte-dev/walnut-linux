@@ -301,7 +301,7 @@ It lists what it removes (Walnut's own lines of `kboot.conf`, its kernels and bo
 - **Generating a Bug Report**
   - If you encounter a bug or hardware incompatibility, run the diagnostic collection tool:
     ```bash
-    walnut-bugreport
+    sudo walnut-bugreport
     ```
   - This generates a text file in your current directory containing system info, kernel logs, and package versions, with private network addresses, hostnames, and user names automatically redacted. Attach this report when submitting an issue.
 
@@ -309,6 +309,6 @@ It lists what it removes (Walnut's own lines of `kboot.conf`, its kernels and bo
 
 ## 9. Hardware Compatibility & Limits
 
-- **Tested Hardware**: This alpha release has been validated on a **CECH-20xx Slim** console with NOR flash. Reports and feedback on other CFW-capable models (Fat CECH-A/B/C/E/G/H/J/K/L/M/P/Q and Slim CECH-21xx/25xx) are welcomed via the issue tracker.
+- **Tested Hardware**: This alpha release has been validated on a **CECH-20xx Slim** console with NOR flash. Reports and feedback on other CFW-capable models (Fat CECH-A/B/C/E/G/H/J/K/L/M/P/Q, Slim CECH-21xx, and a CECH-25xx whose minimum firmware version is 3.56 or lower; see [BEFORE-YOU-START.md](BEFORE-YOU-START.md)) are welcomed via the issue tracker.
 - **Game Data & Packages**: Walnut ships no games preinstalled: Walnut Games (in the menu) installs open-source games and freely redistributable game data from Walnut's repository. Proprietary and commercial game assets (such as full Quake or Quake II game data) are not bundled and must be provided by the user.
 - **Supported Games**: See [docs/games/README.md](games/README.md) for detailed performance metrics, steady frame rates, and configurations for all 13 games tested in the Walnut suite.

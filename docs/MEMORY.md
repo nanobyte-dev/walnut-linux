@@ -55,8 +55,8 @@ snapshot unless a column says otherwise.
   0.30, so the window never started (fixed: the recipe now also takes `Playing demo:`). OpenTTD
   with SDL's software video never feeds the Gallium HUD, so its HUD-based window never opened; it
   needs a `LOAD_MARK` or the `gl` variant.
-- Webcam (`build/bench-cam/<run>-60s.jpg`, `-150s.jpg`): every game shows its picture. [OpenArena](../gamedb/games/openarena/)'s
-  60 s photo is its loading screen (the window starts later). Armagetron's 150 s photo is black
+- Picture (the screen at 60 s and 150 s into each run): every game shows its picture. [OpenArena](../gamedb/games/openarena/)'s
+  60 s picture is its loading screen (the window starts later). Armagetron's 150 s picture is black
   with the mouse pointer: its recorded round ends about 65 s into the window, so its middle and end
   snapshots are the game idling after playback, with no ps3rsx client line (it had closed its GL
   context). Its start snapshot is the playing game, and the RAM numbers barely differ.
@@ -404,7 +404,7 @@ After the upload the texture behaves as the game uploaded it:
 Quality: DXT1 is lossy (4 colours per 4x4 block from a 565 pair). Fonts and most UI have alpha, so
 `opaque` leaves them alone; opaque UI backgrounds and menus are taken. `all` also takes alpha
 textures as DXT5 (alpha in 8 steps per block: fine for white text, visible on gradients). Whether a
-game looks right is for the webcam and the user, so the switch is per game, in the recipe's
+game looks right is for a look at the screen and the user, so the switch is per game, in the recipe's
 environment.
 
 ### Switches and stats
@@ -446,7 +446,7 @@ The GL test on the PS3 is not run yet. First the GL test against softpipe as the
     for m in off opaque all; do NV30_FORCE_DXT=$m gl-forcedxt; done
     for m in off opaque all; do NV30_FORCE_DXT=$m LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe gl-forcedxt; done
 
-Then the bench, same boot, desktop stopped, webcam on every run (look for blockiness on UI and
+Then the bench, same boot, desktop stopped, the picture checked on every run (look for blockiness on UI and
 banding on skies). Every arm carries the stats line so all get the fdxt columns; `MEM=1` gives
 `mem_gpu_vram`, and the `vram` column is the peak in every run. ssdroot2 P2 ran the first three games
 (the `opaque` against off lines) and ssdroot8 the rest (all of it is in History in TESTS.md); the
@@ -503,9 +503,9 @@ x2 per arm, the arms interleaved, `NV30_FORCE_DXT_STATS=50` in both (gamedb:batc
   1% low (26.2, 25.7 against 24.8, 22.9) and the stalls (0.4, 0.6 against 0.3, 0.8 s) overlap. Load
   7.7 against 7.4 s. Less VRAM did not buy fewer stalls here because on the SSD root there were few
   to remove.
-- **The picture changes slightly.** The webcam frames of the demo differ from the off runs by a mean
+- **The picture changes slightly.** The screen frames of the demo differ from the off runs by a mean
   grey level of 10 (two off runs differ by 1-2 from each other): the walls are softer and a little
-  darker, a DXT1 4-colour palette on rock detail. Not wrong or blocky at this camera's resolution,
+  darker, a DXT1 4-colour palette on rock detail. Not wrong or blocky at the resolution of the check,
   but lossy, which is why the default stays off and the user judges it at the TV.
 - **SuperTuxKart and OpenArena: no textures forced.** STK's stats line: skip_alpha 182,
   skip_format 173, skip_small 22, skip_npot 6, tex 0 (the game's own compression, Mesa 0004,
@@ -563,9 +563,9 @@ in MiB as vram.csv has it (the ssdroot2 table above divides KiB by 1000, so its 
   20.5 on the HUD's integer), 1% low, frames over 100 ms (1.8 against 1.4 s), CPU (323 and 311 against
   307 and 326 s) and load (+0.3 s) did not move; `mipgen_ms` 0 and `scan_ms` 1-3 in the stats. The
   lowest MemAvailable is 26-32 MiB in both arms: this is VRAM, which the VRAM swap uses, not RAM.
-- **Picture:** the webcam frames of the `all` runs show the same track, sky, kart and road as the
-  `opaque` ones (a different moment of the race each), with no blocks or banding at the camera's
-  resolution. DXT5's loss on fine detail is not judged by a webcam; the user decides.
+- **Picture:** the frames of the `all` runs show the same track, sky, kart and road as the
+  `opaque` ones (a different moment of the race each), with no blocks or banding at the check's
+  resolution. DXT5's loss on fine detail is not judged from a frame; the user decides.
 - The OpenAL wedge hit 9 of these 24 runs (Wait timeout lines) in every arm, off included: it is not
   the compression ([LOG-FINDINGS.md](games/LOG-FINDINGS.md) item 1).
 
@@ -578,7 +578,7 @@ change for another day, not a switch.
 
 ## Packages
 
-The driver and tool side; nothing here is in the stable `ps3` suite; the versions are in `ps3-dev` and installed on the PS3
+The driver and tool side; nothing here is in stable; the versions were development builds installed on the PS3
 (checked in the `versions` file of the 2026-10-18 batch ssd1 runs, kernel .472).
 
 | Package | Version | Memory change in it |

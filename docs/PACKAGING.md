@@ -2,7 +2,7 @@
 
 This is how our software becomes Debian packages, how those packages reach the PS3, and the rules that keep that safe. Everything we ship is a `.deb` built from a source package, served from walnut.nanobyte.dev's apt repository (published by GitHub Actions; licensed data from this PC to a password-protected suite), and installed on the console with apt. The base system, the compilers and the build images are described first, then the package kinds, the repository, deploys, kernels and the boot splash.
 
-For terms see the [glossary](GLOSSARY.md). The 2026-10-18 release plan for the retired LAN repository is archived in [archive/RELEASE-CANDIDATES-2026-10-19.md](archive/RELEASE-CANDIDATES-2026-10-19.md); a fresh image against the live system is in [IMAGE-DIFF.md](IMAGE-DIFF.md).
+For terms see the [glossary](GLOSSARY.md). The release plan of the retired LAN repository that came before walnut.nanobyte.dev is archived in [archive/RELEASE-CANDIDATES-2026-10-19.md](archive/RELEASE-CANDIDATES-2026-10-19.md); a fresh image against the live system is in [IMAGE-DIFF.md](IMAGE-DIFF.md).
 
 ## Base and toolchain
 
@@ -67,11 +67,11 @@ A licensed package's sources are not in main's history but in walnut-private (th
 - `indep`: architecture-independent packages, in the amd64 deb builder.
 - `split`: `-A` in the deb builder (with `INDEP_PATH`, e.g. our spu-elf toolchain), `-B` in the chroot.
 - `cross`: cross-built in the deb builder (`ps3rsx` against our kernel tree).
-- `xcc`: a native build like `native`, except that the compilers are x86-64 programs (`tools/xcc-build.sh`). Debian's ppc64 cross compiler (`g++-16-powerpc64-linux-gnu` 16.2.0-3cross1, the same GCC as the chroot's own) and ccache come from `build-containers/Dockerfile.xcc`, whose filesystem `make xcc-toolchain` exports to `$(XCC_ROOT)/x86-<tag>`; the build mounts it read-only at `/x86` in the chroot and links its loader, libraries and `powerpc64-linux-gnu-*` into the chroot (`/lib64/ld-linux-x86-64.so.2`, `/usr/lib/x86_64-linux-gnu`, `/usr/local/bin` first on `PATH`), so the kernel runs them natively while dpkg-buildpackage, cmake, the code generators and the debhelper tools run under qemu as in any native build, and freshly built ppc64 helpers still run. `CC`/`CXX` name the cross compiler; nothing else in the package changes. One heavy C++ file compiles in 2 s this way against 22 s under qemu. The chroot, the build-dependency tarball and a separate ccache (20 GB, `XCC_CCACHE_SIZE`) live in `XCC_ROOT` (default `build/xcc`; `config.local.mk` here puts it on the overflow disk, `/mnt/data_linux/Temp/ps3/xcc`). For packages too big for a qemu build; today only `webkit2gtk` ([Built on the dev PC](#built-on-the-dev-pc)).
+- `xcc`: a native build like `native`, except that the compilers are x86-64 programs (`tools/xcc-build.sh`). Debian's ppc64 cross compiler (`g++-16-powerpc64-linux-gnu` 16.2.0-3cross1, the same GCC as the chroot's own) and ccache come from `build-containers/Dockerfile.xcc`, whose filesystem `make xcc-toolchain` exports to `$(XCC_ROOT)/x86-<tag>`; the build mounts it read-only at `/x86` in the chroot and links its loader, libraries and `powerpc64-linux-gnu-*` into the chroot (`/lib64/ld-linux-x86-64.so.2`, `/usr/lib/x86_64-linux-gnu`, `/usr/local/bin` first on `PATH`), so the kernel runs them natively while dpkg-buildpackage, cmake, the code generators and the debhelper tools run under qemu as in any native build, and freshly built ppc64 helpers still run. `CC`/`CXX` name the cross compiler; nothing else in the package changes. One heavy C++ file compiles in 2 s this way against 22 s under qemu. The chroot, the build-dependency tarball and a separate ccache (20 GB, `XCC_CCACHE_SIZE`) live in `XCC_ROOT` (default `build/xcc`; set it in `config.local.mk` to put it on another disk). For packages too big for a qemu build; today only `webkit2gtk` ([Built on the dev PC](#built-on-the-dev-pc)).
 
 **Commands.** `make <pkg>-src` fetches and prepares the source package in `build/src/<pkg>`. `make <pkg>-deb` builds into `build/debs/<pkg>`. `make packages` builds everything, the kernel first and `ps3rsx-modules` last. `build/debs/*/*.deb` is what deploys, images and `make checksums` take; `make publish` takes the licensed ones.
 
-The old pipeline (`make kernel` from a kernel.org tarball, `make debs` into `build/repo`, the `ps3-kernel-<release>` packages, the transitional `ps3-mesa`, `config.mk`'s `KERNEL_*`) was removed on 2026-10-16. Debian source packages replace all of it.
+Debian source packages build everything: the kernel, the drivers, Mesa and the games. There is no other build path.
 
 ## Changing patches
 
@@ -102,7 +102,7 @@ Everything is served from walnut.nanobyte.dev (servers/walnut.nanobyte.dev/, doc
 | `stable-debug` | stable's `-dbgsym` | the archive key | newest 3 | CI, with stable |
 | `licensed` | game data we may not redistribute, and the sources it is made from | the archive key | every version, files never change | `make publish`, from this PC only |
 
-The old LAN repository on tibi-server (`http://198.51.100.10:8070`: suites `ps3`, `ps3-dev`, `ps3-dbgsym`, `ps3-licensed` and the `img-*` snapshots, published with aptly from `build/aptly`) was retired and deleted on 2026-10-26. Its whole tree and `build/aptly` are kept in `/mnt/data_linux/Temp/ps3/retired-tibi-server-20261026/` (tarballs with SHA256SUMS; `ps3-licensed-debs/` holds the ten licensed packages it published, ready for `make publish` if they should go to the licensed suite unchanged).
+The LAN repository that served the maintainer's builds before walnut.nanobyte.dev is retired and deleted; its release plan is archived (see the top of this page), and the maintainer keeps an offline copy of what it held.
 
 ### The signing subkey
 
@@ -205,7 +205,7 @@ A package is licensed when its Debian Section is `non-free/*` or `local/*` (game
   - `testing` at 1: never chosen on its own, only with `apt install -t testing <pkg>`;
   - `licensed` at 100, as Debian pins backports. apt gives a version the highest priority of the sources that have it (the installed one also gets 100 from dpkg's status), takes the highest priority as the candidate, the higher version among equals, and never a version below the installed one under 1000. So a licensed package never wins over a package of its name from Debian (500) or stable (990), whatever the versions, while one only the licensed suite has installs (as a dependency too) and upgrades from it, and an installed one is never downgraded. The cost: a package Debian adds later under a licensed name takes over. Checked with apt in an offline debian:sid-slim (2026-11-15): Debian's libfoo 1.0 stays the candidate against a licensed 99 (99 without the pin), licensed-only tyrian-data installs, upgrades 2.1-2 to 2.1-3 and comes in as a stable package's dependency;
   - Debian's `linux-image-*`, `linux-headers-*`, `linux-kbuild-*`, `linux-support-*` and `src:mesa` at -1, so they are never candidates.
-- **The owner's consoles** can add the licensed suite ("Licensed packages and the licensed suite" above). Consoles installed before the walnut.sources change (2026-10-23) keep the old `ps3.sources` and `preferences.d/ps3` (dpkg leaves a dropped conffile in place); dev images built before 2026-10-26 also have `ps3-lan.sources` and `preferences.d/ps3-lan` for the retired LAN repository, which make `apt update` fail on 198.51.100.10 until they are deleted.
+- **The maintainer's consoles** can add the licensed suite ("Licensed packages and the licensed suite" above). A console installed before `walnut.sources` existed still has `ps3.sources` and `preferences.d/ps3` (dpkg leaves a dropped conffile in place); an old dev image also has `ps3-lan.sources` and `preferences.d/ps3-lan` for the retired LAN repository, which make `apt update` fail until they are deleted.
 - **`apt upgrade` is safe.** A Debian package that needs a newer Mesa than ours is kept back, and nothing is removed. Verified in the ppc64 chroot against live debian-ports (2026-10-16).
 - Going back to an older version is explicit (`apt install pkg=<version>`).
 - A rollback to Debian's Mesa means dropping the -1 pin by hand.
@@ -220,7 +220,7 @@ A package is licensed when its Debian Section is `non-free/*` or `local/*` (game
 3. with `-t walnut-deploy`, upgrades every installed package of ours that has a newer build, installs the named top-level packages, and upgrades again, each step simulated first, with `--no-remove` except removals named explicitly as `name-` in `PKGS` (then exactly those);
 4. runs `ps3-migrate-home` once.
 
-It brings its own sources, so it works whatever the PS3's apt configuration is. Only our builds are in view, so a Debian package that one of ours newly depends on must be installed from Debian first (apt names it; the LAN repository's `deps` component that used to carry them is gone). `DRY_RUN=1` runs only the simulations. Dev builds (`~dev`) install this way and nowhere else.
+It brings its own sources, so it works whatever the PS3's apt configuration is. Only our builds are in view, so a Debian package that one of ours newly depends on must be installed from Debian first (apt names it). `DRY_RUN=1` runs only the simulations. Dev builds (`~dev`) install this way and nowhere else.
 
 `ONLY=1` (with `PKGS` named) leaves out the two upgrades. apt installs the named packages and whatever of ours they need that isn't installed yet, or needs in a newer version (a versioned `Depends`), and nothing else changes; name a dependency in `PKGS` too to upgrade it anyway. Use it to try one package. It's an opt-in because upgrading everything is what keeps the console consistent: Mesa's packages, or a kernel and its ps3rsx modules, left at different versions break the graphics or the boot. A package argument is a name, `name=version` or `name-`; anything else is refused before the PS3 is contacted.
 
@@ -502,16 +502,15 @@ sudo 1.9.17, with and without a terminal), so the sudoers rule stays one line.
 
 A licensed source package lives in its game's bundle, `gamedb/games/<id>/licensed/<pkg>/` (licensed by its place: text only, never public); its `debian/control` gives the binary its `XB-X-Walnut-Edition` and `XB-X-Walnut-Release`, the same as build.toml (`check.py`). Its tarball is made by its `orig.mk` or the builder script there (the upstream archive downloaded once and checked, the listed files with a fixed owner and mtime, `gzip -n`), so the same files give the same deb for a given commit; `make <pkg>-src` and `make <pkg>-deb` (indep builder) build it. A builder script without a `package.conf` (`builder = "script"`) makes the deb itself from the owner's own copy. As with game-data-packager's output, once a version is published, never build it again under that version: take the published file.
 
-## The old image scripts
+## The retired image scripts
 
-`ps3-system` and `ps3-desktop` took over the files `system/image/customize.sh` and `image/desktop-setup.sh` used to write. Their preinsts once archived each legacy file that no package owned; that migration is removed, since every install starts from the 0.1.0 image or later. `ps3-migrate-home` still deletes home-directory copies identical to the packaged defaults and moves the rest to `~/.local/share/ps3-legacy/`.
+`ps3-system` and `ps3-desktop` write the files that the old image scripts (`image/desktop-setup.sh` and the larger `customize.sh`) used to write into the image; `system/image/customize.sh` keeps only the per-installation settings. Their preinsts once archived each legacy file that no package owned; that migration is removed, since every install starts from the 0.1.0 image or later. `ps3-migrate-home` still deletes home-directory copies identical to the packaged defaults and moves the rest to `~/.local/share/ps3-legacy/`.
 
 ## History
 
-- 2026-10-16: the Debian-source-package pipeline replaced the old kernel.org tarball one; the repository got its `ps3` and `ps3-dev` suites; deploys got `KERNELS=1` after df50edd.
-- 2026-10-17: `ps3-licensed` split off; [ClassiCube](../gamedb/games/classicube/)'s data split from the engine (`+ps3.366`).
+- 2026-10-17: [ClassiCube](../gamedb/games/classicube/)'s data split from the engine (`+ps3.366`).
 - 2026-10-18: this Petitboot found to ignore `default=` in kboot.conf; the installed boot menu logic is in [GAMEOS-HDD.md](GAMEOS-HDD.md).
 - 2026-10-21: walnut.nanobyte.dev's suites, built and published by GitHub Actions (docs/release/ALPHA.md M6).
-- 2026-10-26: the LAN repository on tibi-server retired and deleted (its `make repo-snapshot` image snapshots and the `deps` component with it); licensed packages go to walnut.nanobyte.dev's `licensed` suite, `make deploy` serves `build/debs` itself. The tree reorganized: packages under `packages/` by kind (docs/LAYOUT.md).
+- 2026-10-26: the LAN repository was retired; licensed packages go to walnut.nanobyte.dev's `licensed` suite, `make deploy` serves `build/debs` itself. The tree reorganized: packages under `packages/` by kind (docs/LAYOUT.md).
 
 Older versions and the dated history: [archive/PACKAGING.md](archive/PACKAGING.md), [archive/PLAN.md](archive/PLAN.md) ("Base and toolchain", "Build setup", "Earlier status (2026-10-16)").

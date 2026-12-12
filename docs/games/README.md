@@ -56,12 +56,11 @@ commands). "Row N" below is the batch with `order = N` in gamedb/benchmarks/batc
   captures next to the PC reference of the same recipe (llvmpipe at GL 2.1) in `<run>/shots-vs-pc.png`,
   which someone reviews ([SUITE.md, "Screenshots"](SUITE.md#screenshots)). Bench runs take none unless
   `SHOTS` is given, until the cost of a capture is measured; a run with a capture in its window is
-  `@shot` and not pooled with the others. Before that, and still for the TV and the sound,
-  `tools/bench-cam.sh` photographs the screen 30 s and 60 s into every run. Step 0's first numbers
-  (rows 1-10) were taken with nothing on screen and are void. Since 2026-10-19 04:25 `tools/bench-audio.sh` also
-  records 8 s of the webcam microphone after every photo (`build/bench-cam/audio.log`); whether a
-  game sounds right is still the user's call by ear. The room's floor in those clips is rms about
-  -50.5 dBFS, spectral flatness 0.03, a peak at 445 Hz and the bands 11/83/5/0%; a clip with that
+  `@shot` and not pooled with the others. Step 0's first numbers (rows 1-10) were taken with nothing
+  on screen and are void. Whether a game sounds right is judged by ear by whoever plays. The
+  maintainer's console also has a webcam and a microphone, which `tools/bench-cam.sh` and
+  `tools/bench-audio.sh` use for the TV itself and the sound; a contributor needs neither. In the
+  maintainer's microphone clips the room's floor is rms about -50.5 dBFS, spectral flatness 0.03, a peak at 445 Hz and the bands 11/83/5/0%; a clip with that
   signature has no game audible above the hum ([BananaBread](../../gamedb/games/bananabread/)'s 20 of 20, most of [SuperTuxKart](../../gamedb/games/supertuxkart/)'s,
   [Luanti](../../gamedb/games/luanti/)'s and [ClassiCube](../../gamedb/games/classicube/)'s), clips of [OpenArena](../../gamedb/games/openarena/), [X-Moto](../../gamedb/games/xmoto/) and [dsda-doom](../../gamedb/games/dsda-doom/) sit 2-7 dB above it with another
   spectrum. The mic is a floor check, not a judge. bench.txt's `sound=` and `underruns=` lines are
@@ -183,7 +182,7 @@ ARB_framebuffer_object) are in [backlog/graphics.md](../backlog/graphics.md).
 
 - **2026-10-16, stage 0.** The runner and its first two recipes ([OpenArena](../../gamedb/games/openarena/), [ClassiCube](../../gamedb/games/classicube/)). Two display
   bugs went first, both found because the screen stayed black (the missing window manager, ps3rsx's
-  muted video). Validation: OpenArena tc1 42.2 fps, ClassiCube 50.5 HUD median, picture on camera.
+  muted video). Validation: OpenArena tc1 42.2 fps, ClassiCube 50.5 HUD median, picture on screen.
 - **2026-10-16/17, first runs.** Every game of the suite ran within two days, after six big-endian
   bugs in games and libraries and five driver bugs. Most played at 35-50 fps, CPU-bound in the driver
   stack; four rendered smoothly between multi-second memory stalls.

@@ -36,13 +36,13 @@ console to test on, say so in the issue; we may be able to run it.
 **GameDB sessions.** On the console, `sudo apt install walnut-rate`, then:
 
 ```
-walnut-rate list               # games that have a test
-walnut-rate play GAME          # checks the console, starts the game, asks a short form afterwards
-walnut-rate submit             # shows what will be sent, then opens the pull request (needs gh)
+walnut-rate list                              # games that have a test
+walnut-rate play GAME                         # checks the console, starts the game, asks a short form afterwards
+walnut-rate export last /media/$USER/STICK    # writes the session's folder to a USB stick
 ```
 
-Without `gh` on the console, `walnut-rate export last /media/$USER/STICK` writes the folder to a USB stick
-and you upload it from a PC as a pull request. The full steps, and what the recording contains, are at
+From the stick, you upload the folder from a PC's web browser as a pull request; `export` prints the
+steps. The full steps, and what the recording contains, are at
 [walnut.nanobyte.dev/gamedb/help](https://walnut.nanobyte.dev/gamedb/help/) (its source is
 [website/gamedb/content/help.md](website/gamedb/content/help.md)); the session format is in
 [gamedb/README.md](gamedb/README.md). A session's pull request adds one folder under `submissions/` and
@@ -55,7 +55,7 @@ nothing else.
   Debian-based packaging. There is no sign-off line and no contributor agreement. By opening a pull request
   you say you have the right to send the change under that licence.
 - **Sessions.** A submitted session is licensed CC BY 4.0 and credited to the nickname you gave, or to
-  "anonymous". The session is committed to the public repository, and the pull request itself is public on
+  "a tester". The session is committed to the public repository, and the pull request itself is public on
   GitHub, with your account name. If you want it removed, ask on the pull request or write to
   admin@nanobyte.dev: we take it off the site and out of the current files. Copies stay in the git history
   and in the pull request on GitHub, and we cannot delete those.
